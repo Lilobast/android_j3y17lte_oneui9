@@ -1,0 +1,62 @@
+# Modem of the J3 (oneui9/notes-ril.md). Everything here waits for a hand-set property:
+#   setprop vendor.j3.ril check|cbd|all|off      (check: starts nothing; cbd: modem only; all: modem + Samsung's rild)
+#   setprop vendor.j3.radio on|off               (adapter to One UI's radio interfaces; needs a boot with androidboot.j3ril=1)
+on early-init
+    exec u:r:vendor_init:s0 root root -- /system/bin/sh /vendor/bin/j3ril-early.sh
+# second SIM slot: Android makes room for it at the next start
+on property:vendor.j3.simcount=2 && property:ro.persistent_properties.ready=true
+    setprop persist.radio.multisim.config dsds
+on property:vendor.j3.ril=check
+    start j3ril-check
+on property:vendor.j3.ril=cbd
+    start j3ril-cbd
+on property:vendor.j3.ril=all
+    start j3ril-all
+# SIGTERM and not "stop": j3ril has to switch the modem off itself
+on property:vendor.j3.ril=off
+    exec_background u:r:vendor_init:s0 root root -- /system/bin/pkill -TERM -x j3ril
+on property:vendor.j3.radio=on && property:ro.boot.j3ril=1
+    start j3radio
+on property:vendor.j3.radio=off
+    stop j3radio
+# by itself after the start, only with persist.vendor.j3.ril=1 and a kernel that has the modem switched on
+on property:sys.boot_completed=1 && property:persist.vendor.j3.ril=1 && property:ro.boot.j3ril=1
+    setprop vendor.j3.ril all
+    setprop vendor.j3.radio on
+# The phone may sleep with the modem on only without a SIM card (slept and woke 7 times, 2026-12-26). With a SIM it stays awake until someone has seen a call and an SMS wake it.
+on property:vendor.gsm.sim.state=ABSENT && property:sys.boot_completed=1
+    write /sys/module/j3_modem/parameters/stay_awake N
+on property:vendor.gsm.sim.state=READY
+    write /sys/module/j3_modem/parameters/stay_awake Y
+on property:vendor.gsm.sim.state=LOADED
+    write /sys/module/j3_modem/parameters/stay_awake Y
+on property:vendor.gsm.sim.state=PIN_REQUIRED
+    write /sys/module/j3_modem/parameters/stay_awake Y
+on property:vendor.gsm.sim.state=PUK_REQUIRED
+    write /sys/module/j3_modem/parameters/stay_awake Y
+on property:vendor.gsm.sim.state=NOT_READY
+    write /sys/module/j3_modem/parameters/stay_awake Y
+service j3ril-check /vendor/bin/j3ril check
+    user root
+    group root
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot
+service j3ril-cbd /vendor/bin/j3ril cbd
+    user root
+    group root
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot
+service j3ril-all /vendor/bin/j3ril all
+    user root
+    group root
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot
+service j3radio /vendor/bin/hw/j3radio
+    user radio
+    group radio system
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot

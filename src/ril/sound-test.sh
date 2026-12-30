@@ -1,0 +1,5 @@
+#!/bin/bash
+# sound-test.sh: the main session's scripts/s2-sound.sh with the real rild client instead of the stub, into ~/oneui9/agents/ril/sound (its own ~/oneui9/sound is not touched)
+P=/mnt/e/Home/AI/LOS_J3/oneui9; A=~/oneui9/agents/ril; sed -e 's#^\(T=.*\)W=~/oneui9/sound;#\1W=~/oneui9/agents/ril/sound;#' -e 's#^\$C/bin/clang++ .*secril_stub.cpp.*$#cc hal "$AI" $S/src/ril/secril_client64.c#' $P/scripts/s2-sound.sh > $A/s2-sound-ril.sh
+grep -c "W=~/oneui9/agents/ril/sound" $A/s2-sound-ril.sh; grep -c secril_client64 $A/s2-sound-ril.sh; grep -q "oneui9/sound;" $A/s2-sound-ril.sh && { echo "output folder not changed"; exit 1; }
+flock ~/oneui9/kernel/build.lock nice -n 19 taskset -c 0-5 bash $A/s2-sound-ril.sh 2>&1 | grep -E "FAILED|LINK|error|secril|audio.primary"; llvm=~/los24/prebuilts/clang/host/linux-x86/clang-r596125/bin; $llvm/llvm-nm -D $A/sound/audio.primary.universal7570.so | grep -E "HMI|pthread_create|connect|send$"; strings $A/sound/audio.primary.universal7570.so | grep -c VND_Multiclient; date

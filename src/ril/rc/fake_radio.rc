@@ -1,0 +1,10 @@
+# emulator images only (integrate.sh ... test)
+service fake_radio /vendor/bin/hw/fake_radio
+    user radio
+    group radio system
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot
+on property:hwservicemanager.ready=true && property:ro.boot.oneui9emu=1 && property:ro.boot.j3ril=1
+    start fake_radio
+    start j3radio

@@ -1,0 +1,5 @@
+150 logcat -b all -f /data/local/tmp/log.txt &
+900 getprop > /data/local/tmp/prop.txt; ps -A -o PID,PPID,RSS,NAME > /data/local/tmp/ps.txt; ls -la /config/usb_gadget/g1/configs/b.1 > /data/local/tmp/usb.txt; cat /config/usb_gadget/g1/UDC /sys/class/udc/*/state >> /data/local/tmp/usb.txt
+5 grep services.odex /proc/$(pidof system_server)/maps > /data/local/tmp/maps.txt; logcat -d -b crash > /data/local/tmp/crash.txt; uptime >> /data/local/tmp/maps.txt; service list > /data/local/tmp/tomb.txt; cat /proc/meminfo >> /data/local/tmp/tomb.txt
+10 (dumpsys display | grep -iE 'cutout|rounded'; cmd overlay list | grep j3; dumpsys window | grep -iE 'mCurrentFocus|isKeyguardShowing|RoundedCorner'; getprop knox.kg.state) > /data/local/tmp/shape.txt 2>&1
+40 sync; echo O9SYNCED

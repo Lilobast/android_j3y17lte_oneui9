@@ -1,0 +1,99 @@
+From 43379c83303c4be2a6a5449a06ee21004afd1d7c Mon Sep 17 00:00:00 2001
+From: builder <builder@localhost>
+Date: Thu, 24 Dec 2026 00:17:46 +0100
+Subject: [PATCH] misc: j3_gnss: use the PMU mapping stock used, survive early
+ and stuck interrupts
+
+Stock never defines ARCH_EXYNOS, so it maps the PMU itself and doesn't write the five access window registers 0x94-0xAC.
+From the LineageOS 24 port of this driver.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/misc/j3_gnss/Makefile                |  2 +-
+ drivers/misc/j3_gnss/gnss_keplerctl_device.c | 22 +++++++++++++++++++-
+ drivers/misc/j3_gnss/gnss_main.c             |  4 ++++
+ 3 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/j3_gnss/Makefile b/drivers/misc/j3_gnss/Makefile
+index ad7d26191..b941ceef1 100644
+--- a/drivers/misc/j3_gnss/Makefile
++++ b/drivers/misc/j3_gnss/Makefile
+@@ -1,4 +1,4 @@
+ ccflags-y := -I$(srctree)/drivers/misc/j3_gnss -I$(srctree)/drivers/misc/j3_modem/j3inc -include $(srctree)/drivers/misc/j3_modem/j3_modem_config.h \
+-	-DARCH_EXYNOS -Wno-error -Wno-format -Wno-unused-function -Wno-unused-variable
++	-Wno-error -Wno-format -Wno-unused-function -Wno-unused-variable
+ obj-$(CONFIG_J3_GNSS) += j3_gnss.o
+ j3_gnss-y := gnss_main.o gnss_io_device.o gnss_keplerctl_device.o gnss_link_device_shmem.o gnss_link_device_memory.o pmu-gnss.o gnss_utils.o
+diff --git a/drivers/misc/j3_gnss/gnss_keplerctl_device.c b/drivers/misc/j3_gnss/gnss_keplerctl_device.c
+index 2bf55fd35..fc34727ad 100644
+--- a/drivers/misc/j3_gnss/gnss_keplerctl_device.c
++++ b/drivers/misc/j3_gnss/gnss_keplerctl_device.c
+@@ -29,11 +29,28 @@
+ #include "gnss_link_device_shmem.h"
+ #include "pmu-gnss.h"
+ 
++/* J3: an interrupt can be pending before the io device exists, and must not storm if the clear bit does not take */
++static bool j3_gnss_irq_ok(struct gnss_ctl *gc, int irq, atomic_t *hits, enum gnss_int_clear which)
++{
++	if (atomic_inc_return(hits) > 50) {
++		pr_err("j3_gnss: irq %d keeps firing, masked\n", irq);
++		disable_irq_nosync(irq);
++		return false;
++	}
++	if (gc->iod && gc->iod->gnss_state_changed)
++		return true;
++	gc->pmu_ops.clear_int(gc, which);
++	return false;
++}
++
+ static irqreturn_t kepler_active_isr(int irq, void *arg)
+ {
++	static atomic_t hits = ATOMIC_INIT(0);
+ 	struct gnss_ctl *gc = (struct gnss_ctl *)arg;
+ 	struct io_device *iod = gc->iod;
+ 
++	if (!j3_gnss_irq_ok(gc, irq, &hits, GNSS_INT_ACTIVE_CLEAR))
++		return IRQ_HANDLED;
+ 	gif_err("ACTIVE Interrupt occurred!\n");
+ 
+ 	if (!wake_lock_active(&gc->gc_fault_wake_lock))
+@@ -49,9 +66,12 @@ static irqreturn_t kepler_active_isr(int irq, void *arg)
+ 
+ static irqreturn_t kepler_wdt_isr(int irq, void *arg)
+ {
++	static atomic_t hits = ATOMIC_INIT(0);
+ 	struct gnss_ctl *gc = (struct gnss_ctl *)arg;
+ 	struct io_device *iod = gc->iod;
+ 
++	if (!j3_gnss_irq_ok(gc, irq, &hits, GNSS_INT_WDT_RESET_CLEAR))
++		return IRQ_HANDLED;
+ 	gif_err("WDT Interrupt occurred!\n");
+ 
+ 	if (!wake_lock_active(&gc->gc_fault_wake_lock))
+@@ -68,7 +88,7 @@ static irqreturn_t kepler_wakelock_isr(int irq, void *arg)
+ {
+ 	struct gnss_ctl *gc = (struct gnss_ctl *)arg;
+ 	struct gnss_mbox *mbx = gc->gnss_data->mbx;
+-	struct link_device *ld = gc->iod->ld;
++	struct link_device *ld = gc->iod ? gc->iod->ld : NULL;
+ 	struct shmem_link_device *shmd = to_shmem_link_device(ld);
+ 	/*
+ 	u32 rx_tail, rx_head, tx_tail, tx_head, gnss_ipc_msg, ap_ipc_msg;
+diff --git a/drivers/misc/j3_gnss/gnss_main.c b/drivers/misc/j3_gnss/gnss_main.c
+index 0ca88aae1..5c5d97b42 100644
+--- a/drivers/misc/j3_gnss/gnss_main.c
++++ b/drivers/misc/j3_gnss/gnss_main.c
+@@ -150,6 +150,10 @@ static int parse_dt_common_pdata(struct device_node *np,
+ 	/* Shared Memory Configuration from reserved_mem */
+ 	pdata->shmem_base = shmem_conf.shmem_base;
+ 	pdata->shmem_size = shmem_conf.shmem_size;
++	if (!pdata->shmem_base || pdata->shmem_size < pdata->ipcmem_offset + pdata->ipc_size) {
++		gif_err("no reserved memory (0x%x, 0x%x)\n", (u32)pdata->shmem_base, (u32)pdata->shmem_size);
++		return -ENOMEM;
++	}
+ 
+ 	return 0;
+ }
+-- 
+2.25.1
+

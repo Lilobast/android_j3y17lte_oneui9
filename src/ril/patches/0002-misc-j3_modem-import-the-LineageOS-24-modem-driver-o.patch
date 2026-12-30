@@ -1,0 +1,788 @@
+From 37628075d990e163c4abd46ec6075a59ae70a0ce Mon Sep 17 00:00:00 2001
+From: LOS_J3 Builder <builder@localhost>
+Date: Wed, 23 Dec 2026 08:33:25 +0100
+Subject: [PATCH 2/2] misc: j3_modem: import the LineageOS 24 modem driver, off
+ without j3_modem=1
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/exynos/Makefile           |   1 +
+ .../dts/exynos/exynos7570-j3y17lte-modem.dtsi | 263 ++++++++++++++++++
+ .../exynos7570-j3y17lte-panfrost-modem.dts    |   4 +
+ arch/arm64/configs/j3y17lte_modem.fragment    |   2 +
+ drivers/misc/Kconfig                          |   1 +
+ drivers/misc/Makefile                         |   1 +
+ drivers/misc/j3_modem/Kconfig                 |   5 +
+ drivers/misc/j3_modem/Makefile                |   5 +
+ drivers/misc/j3_modem/j3_modem.h              |  18 ++
+ drivers/misc/j3_modem/j3_modem_config.h       |  34 +++
+ drivers/misc/j3_modem/j3_modem_gate.c         |  57 ++++
+ drivers/misc/j3_modem/j3_pmu_cp.c             |  30 +-
+ drivers/misc/j3_modem/j3inc/j3_wakelock.h     |  15 +
+ drivers/misc/j3_modem/link_device_shmem.c     |   6 +-
+ drivers/misc/j3_modem/mcu_ipc.c               |  11 +-
+ drivers/misc/j3_modem/modem_ctrl_ss310ap.c    |   5 +
+ drivers/misc/j3_modem/modem_io_device.c       |   6 +-
+ drivers/misc/j3_modem/modem_main.c            |   4 +-
+ drivers/misc/j3_modem/modem_utils.c           |  10 +-
+ drivers/misc/j3_modem/modem_utils.h           |   2 +-
+ drivers/misc/j3_modem/shm_ipc.c               |   3 +-
+ 21 files changed, 464 insertions(+), 19 deletions(-)
+ create mode 100644 arch/arm64/boot/dts/exynos/exynos7570-j3y17lte-modem.dtsi
+ create mode 100644 arch/arm64/boot/dts/exynos/exynos7570-j3y17lte-panfrost-modem.dts
+ create mode 100644 arch/arm64/configs/j3y17lte_modem.fragment
+ create mode 100644 drivers/misc/j3_modem/Kconfig
+ create mode 100644 drivers/misc/j3_modem/Makefile
+ create mode 100644 drivers/misc/j3_modem/j3_modem.h
+ create mode 100644 drivers/misc/j3_modem/j3_modem_config.h
+ create mode 100644 drivers/misc/j3_modem/j3_modem_gate.c
+ create mode 100644 drivers/misc/j3_modem/j3inc/j3_wakelock.h
+
+diff --git a/arch/arm64/boot/dts/exynos/Makefile b/arch/arm64/boot/dts/exynos/Makefile
+index f49c6ea3c..52c6b7f50 100644
+--- a/arch/arm64/boot/dts/exynos/Makefile
++++ b/arch/arm64/boot/dts/exynos/Makefile
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0
+ dtb-y += exynos7570-j3y17lte-bringup.dtb
+ dtb-y += exynos7570-j3y17lte-panfrost.dtb
++dtb-y += exynos7570-j3y17lte-panfrost-modem.dtb
+ dtb-$(CONFIG_ARCH_EXYNOS) += \
+ 	exynos5433-tm2.dtb	\
+ 	exynos5433-tm2e.dtb	\
+diff --git a/arch/arm64/boot/dts/exynos/exynos7570-j3y17lte-modem.dtsi b/arch/arm64/boot/dts/exynos/exynos7570-j3y17lte-modem.dtsi
+new file mode 100644
+index 000000000..0010b9358
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/exynos7570-j3y17lte-modem.dtsi
+@@ -0,0 +1,263 @@
++// SPDX-License-Identifier: GPL-2.0
++/* J3 modem (SS305AP CP in shared memory, SIPC 5): stock modem-ss305ap-pdata.dtsi + mailbox; CP is started by cbd only */
++/ {
++	/* modem_interface_driver: Samsung Electronics Java */
++	mif_pdata {
++		compatible = "sec_modem,modem_pdata";
++		status = "okay";
++		interrupts = <0 18 4>, <0 479 4>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cp_gpio_j3y17_rev1>;
++
++		/* common pdata */
++		mif,name = "ss305ap";
++		mif,modem_net = <0>;		/* UMTS_NETWORK */
++		mif,modem_type = <10>;		/* SEC_SS310AP */
++		mif,use_handover = <0>;		/* not used */
++		mif,ipc_version = <50>;		/* SIPC 5.0 */
++		mif,link_types = <0x200>;	/* LINKDEV_SHMEM */
++		mif,link_name = "shmem";
++		mif,link_attrs = <0x7C8>;	/* XMIT_BTDLR(0x400) | DUMP_ALIGNED (0x200) | BOOT_ALIGNED (0x100) | MEM_DUMP (0x80) | MEM_BOOT (0x40) | DPRAM_MAGIC (0x08) */
++		mif,num_iodevs = <19>;
++
++		/* mbox pdata */
++		mbx_ap2cp_msg = <0>;
++		mbx_cp2ap_msg = <1>;
++		mbx_ap2cp_united_status = <2>;
++		mbx_cp2ap_united_status = <3>;
++
++		mif,int_ap2cp_msg = <0>;
++		mif,int_ap2cp_status = <2>;
++		mif,int_ap2cp_active = <3>;
++
++		mif,irq_cp2ap_msg = <0>;
++		mif,irq_cp2ap_status = <2>;
++		mif,irq_cp2ap_active = <3>;
++		mif,irq_cp2ap_wake_lock = <8>;
++
++		/* mbox pdata for performance request */
++		mbx_cp2ap_dvfsreq = <4>;
++		mbx_cp2ap_dvfsreq_mif = <6>;
++
++		mif,irq_cp2ap_perf_req_mif = <6>; /* CP2AP_DVFSREQ_MIF */
++
++		/* CP voltage information */
++		mbx_ap2cp_cp_voltage_700 = <5>;
++		mbx_ap2cp_cp_voltage_830 = <7>;
++
++		/* mbox pdata for sbi(status bit info) */
++		sbi_evs_mode_mask = <0x1>;
++		sbi_evs_mode_pos = <7>;
++		sbi_lte_active_mask = <0x1>;
++		sbi_lte_active_pos = <5>;
++		sbi_cp_status_mask = <0xf>;
++		sbi_cp_status_pos = <1>;
++		sbi_pda_active_mask = <0x1>;
++		sbi_pda_active_pos = <5>;
++		sbi_ap_status_mask = <0xf>;
++		sbi_ap_status_pos = <1>;
++
++		sbi_ds_det_mask = <0x3>;
++		sbi_ds_det_pos = <14>;
++		sbi_sys_rev_mask = <0xff>;
++		sbi_sys_rev_pos = <6>;
++		
++		sbi_cp_cpu_freq_asv_mask = <0x7>;
++		sbi_cp_cpu_freq_asv_pos = <19>;
++
++		iodevs {
++			io_device_0 {
++				iod,name = "umts_ipc0";
++				iod,id = <235>;
++				iod,format = <0>;		/* IPC_FMT */
++				iod,io_type = <0>;		/* IODEV_MISC */
++				iod,links = <0x200>;		/* LINKDEV_SHMEM */
++				iod,attrs = <0x2>;		/* ATTR_SIPC5 */
++				iod,app = "RIL";
++			};
++			io_device_1 {
++				iod,name = "umts_ipc1";
++				iod,id = <236>;
++				iod,format = <0>;		/* IPC_FMT */
++				iod,io_type = <0>;		/* IODEV_MISC */
++				iod,links = <0x200>;		/* LINKDEV_SHMEM */
++				iod,attrs = <0x2>;		/* ATTR_SBD_IPC | ATTR_SIPC5 */
++				iod,app = "RIL";
++			};
++			io_device_2 {
++				iod,name = "umts_rfs0";
++				iod,id = <245>;
++				iod,format = <2>;		/* IPC_RFS */
++				iod,io_type = <0>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "RFS";
++			};
++			io_device_3 {
++				iod,name = "umts_csd";
++				iod,id = <1>;
++				iod,format = <1>;
++				iod,io_type = <0>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "CSVT";
++			};
++			io_device_4 {
++				iod,name = "umts_router";
++				iod,id = <25>;
++				iod,format = <1>;
++				iod,io_type = <0>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "Data Router";
++				iod,max_tx_size = <2048>;
++			};
++			io_device_5 {
++				iod,name = "umts_dm0";
++				iod,id = <28>;
++				iod,format = <1>;
++				iod,io_type = <0>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "DIAG";
++			};
++			io_device_6 {
++				iod,name = "rmnet0";
++				iod,id = <10>;
++				iod,format = <1>;
++				iod,io_type = <1>;		/* IODEV_NET */
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "NET";
++			};
++			io_device_7 {
++				iod,name = "rmnet1";
++				iod,id = <11>;
++				iod,format = <1>;
++				iod,io_type = <1>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "NET";
++						};
++			io_device_8 {
++				iod,name = "rmnet2";
++				iod,id = <12>;
++				iod,format = <1>;
++				iod,io_type = <1>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "NET";
++			};
++			io_device_9 {
++				iod,name = "rmnet3";
++				iod,id = <13>;
++				iod,format = <1>;
++				iod,io_type = <1>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "NET";
++			};
++			io_device_10 {
++				iod,name = "rmnet4";
++				iod,id = <14>;
++				iod,format = <1>;
++				iod,io_type = <1>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++			};
++			io_device_11 {
++				iod,name = "rmnet5";
++				iod,id = <15>;
++				iod,format = <1>;
++				iod,io_type = <1>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++			};
++			io_device_12 {
++				iod,name = "rmnet6";
++				iod,id = <16>;
++				iod,format = <1>;
++				iod,io_type = <1>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++			};
++			io_device_13 {
++				iod,name = "rmnet7";
++				iod,id = <17>;
++				iod,format = <1>;
++				iod,io_type = <1>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++			};
++			io_device_14 {
++				iod,name = "multipdp";
++				iod,id = <0>;
++				iod,format = <3>;		/* IPC_MULTI_RAW */
++				iod,io_type = <2>;		/* IODEV_DUMMY */
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "RIL";
++			};
++			io_device_15 {
++				iod,name = "umts_boot0";
++				iod,id = <215>;
++				iod,format = <4>;		/* IPC_BOOT */
++				iod,io_type = <0>;
++				iod,links = <0x200>;
++				iod,attrs = <0x2>;
++				iod,app = "CBD";
++			};
++			io_device_16 {
++				iod,name = "umts_ramdump0";
++				iod,id = <225>;
++				iod,format = <5>;		/* IPC_DUMP */
++				iod,io_type = <0>;
++				iod,links = <0x200>;
++				iod,attrs = <0x202>;		/* ATTR_NO_CHECK_MAXQ | ATTR_SIPC5 */
++				iod,app = "CBD";
++			};
++			io_device_17 {
++				iod,name = "smd4";
++				iod,id = <33>;
++				iod,format = <1>;
++				iod,io_type = <0>;
++				iod,links = <0x200>;
++				iod,attrs = <0x802>;
++				iod,option_region = "kor_skt";
++			};
++			io_device_18 {
++				iod,name = "umts_ciq0";
++				iod,id = <26>;
++				iod,format = <1>;
++				iod,io_type = <0>;
++				iod,links = <0x200>;
++				iod,attrs = <0x802>;
++				iod,option_region = "usa_att";
++			};
++		}; /* end of iodevs */
++	}; /* end of mif_pdata */
++
++	shmem: shmem@90000000 {
++		compatible = "samsung,exynos-shm_ipc";
++
++		shmem,ipc_offset = <0x5800000>;
++		shmem,ipc_size = <0x400000>;
++	};
++};
++
++/ {
++	mailbox_cp: mcu_ipc@10500000 {
++		compatible = "samsung,exynos-shd-ipc-mailbox";
++		reg = <0x0 0x10500000 0x180>;
++		mcu,name = "mcu_ipc_cp";
++		mcu,id = <0>;
++		interrupts = <0 369 4>;
++		mcu,irq_affinity_mask = <3>;
++	};
++
++	reserved-memory {
++		modem_if@73400000 {
++			compatible = "exynos,modem_if";
++		};
++	};
++};
+diff --git a/arch/arm64/boot/dts/exynos/exynos7570-j3y17lte-panfrost-modem.dts b/arch/arm64/boot/dts/exynos/exynos7570-j3y17lte-panfrost-modem.dts
+new file mode 100644
+index 000000000..0729cccb2
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/exynos7570-j3y17lte-panfrost-modem.dts
+@@ -0,0 +1,4 @@
++// SPDX-License-Identifier: GPL-2.0
++/* pf71 + modem interface; no driver binds to it without j3_modem=1 */
++#include "exynos7570-j3y17lte-panfrost.dts"
++#include "exynos7570-j3y17lte-modem.dtsi"
+diff --git a/arch/arm64/configs/j3y17lte_modem.fragment b/arch/arm64/configs/j3y17lte_modem.fragment
+new file mode 100644
+index 000000000..58f04ffd7
+--- /dev/null
++++ b/arch/arm64/configs/j3y17lte_modem.fragment
+@@ -0,0 +1,2 @@
++# J3: built-in SS310 modem interface; does nothing without j3_modem=1 on the kernel command line
++CONFIG_J3_MODEM=y
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index fd8ea31ec..9dbc9a6f8 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -550,4 +550,5 @@ source "drivers/misc/ocxl/Kconfig"
+ source "drivers/misc/cardreader/Kconfig"
+ source "drivers/misc/samsung/Kconfig"
+ source "drivers/misc/tzdev/Kconfig"
++source "drivers/misc/j3_modem/Kconfig"
+ endmenu
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index efe210fe1..3a55b33e6 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -65,3 +65,4 @@ obj-y				+= samsung/
+ # TEEGRIS kernel driver
+ ccflags-$(CONFIG_TZDEV) += -I$(srctree)/drivers/misc/tzdev/include
+ obj-$(CONFIG_TZDEV)		+= tzdev/
++obj-$(CONFIG_J3_MODEM)		+= j3_modem/
+diff --git a/drivers/misc/j3_modem/Kconfig b/drivers/misc/j3_modem/Kconfig
+new file mode 100644
+index 000000000..9e59a9ff6
+--- /dev/null
++++ b/drivers/misc/j3_modem/Kconfig
+@@ -0,0 +1,5 @@
++config J3_MODEM
++	bool "Samsung SS305 modem interface (SIPC 5, shared memory) for Exynos 7570"
++	depends on ARM64 && NET
++	help
++	  Stock 3.18 modem_v1/mcu_ipc driver of the Galaxy J3 2017. The modem stays off until cbd boots it.
+diff --git a/drivers/misc/j3_modem/Makefile b/drivers/misc/j3_modem/Makefile
+new file mode 100644
+index 000000000..1b4e580c8
+--- /dev/null
++++ b/drivers/misc/j3_modem/Makefile
+@@ -0,0 +1,5 @@
++ccflags-y := -I$(srctree)/drivers/misc/j3_modem -include $(srctree)/drivers/misc/j3_modem/j3_modem_config.h \
++	-DCONFIG_OPTION_REGION=\"EUR\" -Wno-error -Wno-format -Wno-unused-function -Wno-unused-variable
++obj-$(CONFIG_J3_MODEM) += j3_modem_gate.o mcu_ipc.o shm_ipc.o j3_pmu_cp.o modem_main.o modem_variation.o modem_io_device.o modem_utils.o link_device_shmem.o \
++	link_device_memory_snapshot.o link_device_memory_flow_control.o link_device_memory_debug.o link_device_memory_sbd.o \
++	modem_notifier.o modem_ctrl_ss310ap.o
+diff --git a/drivers/misc/j3_modem/j3_modem.h b/drivers/misc/j3_modem/j3_modem.h
+new file mode 100644
+index 000000000..9851fa6f5
+--- /dev/null
++++ b/drivers/misc/j3_modem/j3_modem.h
+@@ -0,0 +1,18 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __J3_MODEM_H__
++#define __J3_MODEM_H__
++#include <linux/platform_device.h>
++
++/* true only with "j3_modem=1" on the kernel command line */
++extern bool j3_modem_enabled;
++void j3_modem_stay_awake(bool on);
++
++/* module_platform_driver() that registers nothing when the modem is off: no probe, no interrupt, no register access */
++#define j3_modem_platform_driver(drv)				\
++static int __init drv##_j3_init(void)				\
++{								\
++	return j3_modem_enabled ? platform_driver_register(&(drv)) : 0; \
++}								\
++device_initcall(drv##_j3_init)
++
++#endif
+diff --git a/drivers/misc/j3_modem/j3_modem_config.h b/drivers/misc/j3_modem/j3_modem_config.h
+new file mode 100644
+index 000000000..bf02e62f3
+--- /dev/null
++++ b/drivers/misc/j3_modem/j3_modem_config.h
+@@ -0,0 +1,34 @@
++/* Options of the stock j3y17lte defconfig for the imported SIPC modem interface, plus 3.18 -> 4.19 glue. */
++#ifndef J3_MODEM_CONFIG_H
++#define J3_MODEM_CONFIG_H
++#undef CONFIG_LINK_DEVICE_MEMORY
++#undef CONFIG_SEC_MODEM_IF
++#define CONFIG_MCU_IPC 1
++#define CONFIG_SHM_IPC 1
++#define CONFIG_SEC_SIPC_MODEM_IF 1
++#define CONFIG_SEC_MODEM_SS310AP 1
++#define CONFIG_UMTS_MODEM_SS310AP 1
++#define CONFIG_LINK_DEVICE_SHMEM 1
++#define CONFIG_CP_SECURE_BOOT 1
++#ifndef CONFIG_SOC_EXYNOS7570
++#define CONFIG_SOC_EXYNOS7570 1
++#endif
++
++#undef CONFIG_EXYNOS_BUSMONITOR
++#undef CONFIG_USB_ANDROID_SAMSUNG_COMPOSITE
++#undef CONFIG_MUIC_NOTIFIER
++#undef CONFIG_ARGOS
++#undef CONFIG_LINK_DEVICE_NAPI
++#ifndef __ASSEMBLY__
++#include <linux/compiler.h>
++#include <linux/sched.h>
++#include <linux/sched/signal.h>
++#include <linux/sched/clock.h>
++#include <linux/timekeeping.h>
++#include <linux/uaccess.h>
++#include <uapi/linux/sched/types.h>
++#ifndef ACCESS_ONCE
++#define ACCESS_ONCE(x) (*(volatile typeof(x) *)&(x))
++#endif
++#endif
++#endif
+diff --git a/drivers/misc/j3_modem/j3_modem_gate.c b/drivers/misc/j3_modem/j3_modem_gate.c
+new file mode 100644
+index 000000000..c6fd6b0c9
+--- /dev/null
++++ b/drivers/misc/j3_modem/j3_modem_gate.c
+@@ -0,0 +1,57 @@
++// SPDX-License-Identifier: GPL-2.0
++/* Switch for the built-in modem: off unless the kernel is started with j3_modem=1. The modem itself starts only through /dev/umts_boot0. */
++#include <linux/genhd.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/moduleparam.h>
++#include <linux/pm_wakeup.h>
++#include "j3_modem.h"
++
++#undef MODULE_PARAM_PREFIX
++#define MODULE_PARAM_PREFIX "j3_modem."
++
++bool j3_modem_enabled;
++static struct wakeup_source *j3_modem_ws;
++
++static int __init j3_modem_setup(char *s)
++{
++	return kstrtobool(s, &j3_modem_enabled);
++}
++early_param("j3_modem", j3_modem_setup);
++
++/* /sys/module/j3_modem/parameters/efs_guard: j3ril refuses to run on a kernel without the block guard for EFS/CPEFS */
++static int j3_guard_get(char *b, const struct kernel_param *kp)
++{
++#ifdef J3_PART_GUARD
++	return sprintf(b, "Y\n");
++#else
++	return sprintf(b, "N\n");
++#endif
++}
++
++static int j3_guard_set(const char *v, const struct kernel_param *kp)
++{
++	return -EPERM;
++}
++
++static const struct kernel_param_ops j3_guard_ops = { .get = j3_guard_get, .set = j3_guard_set };
++module_param_cb(efs_guard, &j3_guard_ops, NULL, 0444);
++
++void j3_modem_stay_awake(bool on)
++{
++	if (!j3_modem_ws)
++		return;
++	if (on)
++		__pm_stay_awake(j3_modem_ws);
++	else
++		__pm_relax(j3_modem_ws);
++}
++
++static int __init j3_modem_init(void)
++{
++	pr_info("j3-modem: %s\n", j3_modem_enabled ? "enabled (j3_modem=1)" : "off");
++	if (j3_modem_enabled)
++		j3_modem_ws = wakeup_source_register(NULL, "j3_modem");
++	return 0;
++}
++subsys_initcall(j3_modem_init);
+diff --git a/drivers/misc/j3_modem/j3_pmu_cp.c b/drivers/misc/j3_modem/j3_pmu_cp.c
+index 047058869..d77749a82 100644
+--- a/drivers/misc/j3_modem/j3_pmu_cp.c
++++ b/drivers/misc/j3_modem/j3_pmu_cp.c
+@@ -8,7 +8,35 @@
+ #include <linux/regmap.h>
+ #include <linux/smc.h>
+ #include "j3inc/shm_ipc.h"
+-#include <soc/samsung/exynos-pmu.h>
++/*
++ * PMU_ALIVE of the 7570. exynos_pmu_read/write() belong to the Exynos 850 PMU driver, which never probes here (NULL regmap).
++ */
++#define J3_PMU_ALIVE_PA		0x11C80000
++static void __iomem *j3_cp_pmu;
++
++static int j3_cp_pmu_map(void)
++{
++	if (!j3_cp_pmu)
++		j3_cp_pmu = ioremap(J3_PMU_ALIVE_PA, 0x2000);
++	return j3_cp_pmu ? 0 : -ENOMEM;
++}
++
++static int __maybe_unused exynos_pmu_write(unsigned int off, unsigned int val)
++{
++	if (j3_cp_pmu_map())
++		return -ENOMEM;
++	writel(val, j3_cp_pmu + off);
++	return 0;
++}
++
++static int __maybe_unused exynos_pmu_read(unsigned int off, unsigned int *val)
++{
++	if (j3_cp_pmu_map())
++		return -ENOMEM;
++	*val = readl(j3_cp_pmu + off);
++	return 0;
++}
++
+ #include "j3inc/pmu-cp.h"
+ 
+ #if defined(CONFIG_CP_SECURE_BOOT)
+diff --git a/drivers/misc/j3_modem/j3inc/j3_wakelock.h b/drivers/misc/j3_modem/j3inc/j3_wakelock.h
+new file mode 100644
+index 000000000..c2ef79968
+--- /dev/null
++++ b/drivers/misc/j3_modem/j3inc/j3_wakelock.h
+@@ -0,0 +1,15 @@
++/* Android wake_lock API on top of wakeup sources (the 4.19 tree has none). */
++#ifndef J3_WAKELOCK_H
++#define J3_WAKELOCK_H
++#include <linux/ktime.h>
++#include <linux/device.h>
++#include <linux/pm_wakeup.h>
++enum { WAKE_LOCK_SUSPEND };
++struct wake_lock { struct wakeup_source ws; };
++static inline void wake_lock_init(struct wake_lock *l, int type, const char *name) { wakeup_source_init(&l->ws, name); }
++static inline void wake_lock_destroy(struct wake_lock *l) { wakeup_source_trash(&l->ws); }
++static inline void wake_lock(struct wake_lock *l) { __pm_stay_awake(&l->ws); }
++static inline void wake_lock_timeout(struct wake_lock *l, long t) { __pm_wakeup_event(&l->ws, jiffies_to_msecs(t)); }
++static inline void wake_unlock(struct wake_lock *l) { __pm_relax(&l->ws); }
++static inline int wake_lock_active(struct wake_lock *l) { return l->ws.active; }
++#endif
+diff --git a/drivers/misc/j3_modem/link_device_shmem.c b/drivers/misc/j3_modem/link_device_shmem.c
+index bd2a13336..4de5110b5 100644
+--- a/drivers/misc/j3_modem/link_device_shmem.c
++++ b/drivers/misc/j3_modem/link_device_shmem.c
+@@ -266,9 +266,9 @@ static void shmem_handle_cp_crash(struct mem_link_device *mld,
+ 	atomic_set(&mld->forced_cp_crash, 0);
+ }
+ 
+-static void handle_no_cp_crash_ack(unsigned long arg)
++static void handle_no_cp_crash_ack(struct timer_list *t)
+ {
+-	struct mem_link_device *mld = (struct mem_link_device *)arg;
++	struct mem_link_device *mld = from_timer(mld, t, crash_ack_timer);
+ 	struct link_device *ld = &mld->link_dev;
+ 	struct modem_ctl *mc = ld->mc;
+ 
+@@ -321,7 +321,7 @@ static void shmem_forced_cp_crash(struct mem_link_device *mld,
+ 		 * handle_no_cp_crash_ack() will be executed.
+ 		 */
+ 		mif_add_timer(&mld->crash_ack_timer, FORCE_CRASH_ACK_TIMEOUT,
+-			      handle_no_cp_crash_ack, (unsigned long)mld);
++			handle_no_cp_crash_ack);
+ 
+ 		/* Send CRASH_EXIT command to a CP */
+ 		send_ipc_irq(mld, cmd2int(CMD_CRASH_EXIT));
+diff --git a/drivers/misc/j3_modem/mcu_ipc.c b/drivers/misc/j3_modem/mcu_ipc.c
+index 56b1d5e89..9f67e2470 100644
+--- a/drivers/misc/j3_modem/mcu_ipc.c
++++ b/drivers/misc/j3_modem/mcu_ipc.c
+@@ -10,6 +10,7 @@
+  * option) any later version.
+ */
+ 
++#include "j3_modem.h"
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+ #include <linux/miscdevice.h>
+@@ -271,6 +272,10 @@ static int mcu_ipc_probe(struct platform_device *pdev)
+ 		return PTR_ERR(mcu_dat[id].ioaddr);
+ 	}
+ 
++	/* lock and interrupt clean-up before the handler can run */
++	spin_lock_init(&mcu_dat[id].lock);
++	mcu_ipc_clear_all_interrupt(id);
++
+ 	/* Request IRQ */
+ 	mcu_ipc_irq = platform_get_irq(pdev, 0);
+ 	err = devm_request_irq(&pdev->dev, mcu_ipc_irq, mcu_ipc_handler, 0,
+@@ -280,8 +285,6 @@ static int mcu_ipc_probe(struct platform_device *pdev)
+ 		return err;
+ 	}
+ 
+-	mcu_ipc_clear_all_interrupt(id);
+-
+ 	/* set argos irq affinity */
+ 	err = mcu_ipc_set_affinity(id, dev, mcu_ipc_irq);
+ 	if (err)
+@@ -291,8 +294,6 @@ static int mcu_ipc_probe(struct platform_device *pdev)
+ 	test_without_dev(id);
+ #endif
+ 
+-	spin_lock_init(&mcu_dat[id].lock);
+-
+ 	dev_err(&pdev->dev, "%s: mcu_ipc probe done.\n", __func__);
+ 
+ 	return 0;
+@@ -347,7 +348,7 @@ static struct platform_driver mcu_ipc_driver = {
+ 		.suppress_bind_attrs = true,
+ 	},
+ };
+-module_platform_driver(mcu_ipc_driver);
++j3_modem_platform_driver(mcu_ipc_driver);
+ 
+ MODULE_DESCRIPTION("MCU IPC driver");
+ MODULE_AUTHOR("<hy50.seo@samsung.com>");
+diff --git a/drivers/misc/j3_modem/modem_ctrl_ss310ap.c b/drivers/misc/j3_modem/modem_ctrl_ss310ap.c
+index 9126a0ee4..2143f6f6a 100644
+--- a/drivers/misc/j3_modem/modem_ctrl_ss310ap.c
++++ b/drivers/misc/j3_modem/modem_ctrl_ss310ap.c
+@@ -12,6 +12,7 @@
+  *
+  */
+ 
++#include "j3_modem.h"
+ #include <linux/init.h>
+ #include <linux/irq.h>
+ #include <linux/interrupt.h>
+@@ -410,6 +411,9 @@ static int ss310ap_on(struct modem_ctl *mc)
+ 
+ 	mc->phone_state = STATE_OFFLINE;
+ 
++	/* our kernel's sleep was only tested with the modem off: no suspend while it runs */
++	j3_modem_stay_awake(true);
++
+ 	if (init_mailbox_regs(mc))
+ 		mif_err("Failed to initialize mbox regs\n");
+ #if !defined(CONFIG_SOC_EXYNOS7570)
+@@ -444,6 +448,7 @@ static int ss310ap_off(struct modem_ctl *mc)
+ 	mif_info("+++\n");
+ 
+ 	exynos_set_cp_power_onoff(CP_POWER_OFF);
++	j3_modem_stay_awake(false);
+ 
+ 	mif_info("---\n");
+ 	return 0;
+diff --git a/drivers/misc/j3_modem/modem_io_device.c b/drivers/misc/j3_modem/modem_io_device.c
+index fa053b2d6..8d302f134 100644
+--- a/drivers/misc/j3_modem/modem_io_device.c
++++ b/drivers/misc/j3_modem/modem_io_device.c
+@@ -756,7 +756,11 @@ static long misc_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ 			if (copy_from_user(buff, user_buff, CP_CRASH_INFO_SIZE))
+ 				return -EFAULT;
+ 		}
+-		panic(iod->msd->cp_crash_info);
++		/* J3: stock panics here into Samsung's upload mode. Keep the phone running, switch the modem off. */
++		mif_err("%s: modem gave up: %s\n", iod->name, iod->msd->cp_crash_info);
++		mc->phone_state = STATE_OFFLINE;
++		if (mc->ops.modem_off)
++			mc->ops.modem_off(mc);
+ 		return 0;
+ 	}
+ 
+diff --git a/drivers/misc/j3_modem/modem_main.c b/drivers/misc/j3_modem/modem_main.c
+index c2cc53279..a102066a7 100644
+--- a/drivers/misc/j3_modem/modem_main.c
++++ b/drivers/misc/j3_modem/modem_main.c
+@@ -14,6 +14,8 @@
+  *
+  */
+ 
++#include "j3_modem.h"
++#include <linux/proc_fs.h>
+ #include <linux/init.h>
+ #include <linux/module.h>
+ #include <linux/interrupt.h>
+@@ -968,7 +970,7 @@ static struct platform_driver modem_driver = {
+ 	},
+ };
+ 
+-module_platform_driver(modem_driver);
++j3_modem_platform_driver(modem_driver);
+ 
+ MODULE_LICENSE("GPL");
+ MODULE_DESCRIPTION("Samsung Modem Interface Driver");
+diff --git a/drivers/misc/j3_modem/modem_utils.c b/drivers/misc/j3_modem/modem_utils.c
+index b2a0b6792..2e07c0a8e 100644
+--- a/drivers/misc/j3_modem/modem_utils.c
++++ b/drivers/misc/j3_modem/modem_utils.c
+@@ -39,7 +39,7 @@
+ #include <linux/gpio.h>
+ #include <linux/delay.h>
+ #include "j3inc/j3_wakelock.h"
+-#include <linux/exynos-ss.h>
++/* no exynos-ss on 4.19 */
+ 
+ #include "modem_prj.h"
+ #include "modem_utils.h"
+@@ -753,15 +753,13 @@ __be32 ipv4str_to_be32(const char *ipv4str, size_t count)
+ }
+ 
+ void mif_add_timer(struct timer_list *timer, unsigned long expire,
+-		   void (*function)(unsigned long), unsigned long data)
++		   void (*function)(struct timer_list *))
+ {
+ 	if (timer_pending(timer))
+ 		return;
+ 
+-	init_timer(timer);
++	timer_setup(timer, function, 0);
+ 	timer->expires = jiffies + expire;
+-	timer->function = function;
+-	timer->data = data;
+ 	add_timer(timer);
+ }
+ 
+@@ -1357,5 +1355,5 @@ void __ref modemctl_notify_event(enum modemctl_event evt)
+ 
+ void mif_set_snapshot(bool enable)
+ {
+-	exynos_ss_set_enable("log_kevents", enable);
++	/* no Exynos snapshot on 4.19 */
+ }
+diff --git a/drivers/misc/j3_modem/modem_utils.h b/drivers/misc/j3_modem/modem_utils.h
+index 882875c4e..bd9971094 100644
+--- a/drivers/misc/j3_modem/modem_utils.h
++++ b/drivers/misc/j3_modem/modem_utils.h
+@@ -394,7 +394,7 @@ void rawdevs_set_tx_link(struct modem_shared *msd, enum modem_link link_type);
+ __be32 ipv4str_to_be32(const char *ipv4str, size_t count);
+ 
+ void mif_add_timer(struct timer_list *timer, unsigned long expire,
+-		void (*function)(unsigned long), unsigned long data);
++		   void (*function)(struct timer_list *));
+ 
+ /* debug helper functions for sipc4, sipc5 */
+ void mif_print_data(const u8 *data, int len);
+diff --git a/drivers/misc/j3_modem/shm_ipc.c b/drivers/misc/j3_modem/shm_ipc.c
+index f02d777f5..e76b03b63 100644
+--- a/drivers/misc/j3_modem/shm_ipc.c
++++ b/drivers/misc/j3_modem/shm_ipc.c
+@@ -10,6 +10,7 @@
+  * option) any later version.
+ */
+ 
++#include "j3_modem.h"
+ #include <linux/io.h>
+ #include <linux/platform_device.h>
+ #include <linux/module.h>
+@@ -236,7 +237,7 @@ static struct platform_driver shmem_driver = {
+ 		.suppress_bind_attrs = true,
+ 	},
+ };
+-module_platform_driver(shmem_driver);
++j3_modem_platform_driver(shmem_driver);
+ 
+ MODULE_DESCRIPTION("");
+ MODULE_AUTHOR("");
+-- 
+2.25.1
+

@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0
+/* pf71's device tree, but the modem's 92 MB can be released to Linux when the modem is off (drivers/soc/samsung/j3-modemram.c) */
+#include "exynos7570-j3y17lte-panfrost.dts"
+/ {
+	reserved-memory {
+		/delete-node/ modem_if@73400000;
+		modem_ram@73400000 {
+			compatible = "j3,modem-ram";
+			reg = <0x0 0x73400000 0x5C00000>;
+		};
+	};
+};

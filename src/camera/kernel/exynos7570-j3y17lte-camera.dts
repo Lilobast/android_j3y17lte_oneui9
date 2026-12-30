@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Galaxy J3 2017 (j3y17lte): the normal device tree plus the cameras, which stay off without j3_camera=1 */
+#include "exynos7570-j3y17lte-panfrost.dts"
+#include "exynos7570-j3y17lte-camera.dtsi"

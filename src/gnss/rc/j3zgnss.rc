@@ -1,0 +1,49 @@
+# GPS of the J3 (oneui9/notes-gps.md). The GNSS hardware is only switched on by one of these properties:
+#   setprop vendor.j3.gps check|driver|gpsd|run|off     by hand, for the stages of the first test
+#   persist.vendor.j3.gps=1                             j3gnss may set "run" itself when Android asks for a position
+# The file name sorts after j3ril.rc: the mounts of j3ril-early.sh must come first.
+on early-init
+    exec u:r:vendor_init:s0 root root -- /system/bin/sh /vendor/bin/j3gnss-early.sh
+on property:vendor.j3.gnss.hal=1 && property:ro.persistent_properties.ready=true
+    start j3gnss
+on property:vendor.j3.gps=check
+    start j3gps-check
+on property:vendor.j3.gps=driver
+    start j3gps-driver
+on property:vendor.j3.gps=gpsd
+    start j3gps-gpsd
+on property:vendor.j3.gps=run
+    start j3gps-run
+# SIGTERM and not "stop": j3gps puts the GNSS core into reset itself
+on property:vendor.j3.gps=off
+    exec_background u:r:vendor_init:s0 root root -- /system/bin/pkill -TERM -x j3gps
+service j3gnss /vendor/bin/hw/j3gnss
+    class hal
+    user gps
+    group gps system
+    seclabel u:r:vendor_init:s0
+    disabled
+service j3gps-check /vendor/bin/j3gps check
+    user root
+    group root
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot
+service j3gps-driver /vendor/bin/j3gps driver
+    user root
+    group root
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot
+service j3gps-gpsd /vendor/bin/j3gps gpsd
+    user root
+    group root
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot
+service j3gps-run /vendor/bin/j3gps run
+    user root
+    group root
+    seclabel u:r:vendor_init:s0
+    disabled
+    oneshot

@@ -1,0 +1,152 @@
+From 8fcc27e39cb3e3128938c78b30987f6284d66fe0 Mon Sep 17 00:00:00 2001
+From: builder <builder@localhost>
+Date: Wed, 23 Dec 2026 23:38:38 +0100
+Subject: [PATCH] misc: j3_gnss: PMU access of the 7570 (NULL regmap before),
+ own mailbox start when the modem is off
+
+---
+ drivers/misc/j3_gnss/gnss_main.c      | 15 ++++++++++++--
+ drivers/misc/j3_gnss/pmu-gnss.c       | 30 +++++++++++++++++++++++++++
+ drivers/misc/j3_gnss/pmu-gnss.h       |  1 +
+ drivers/misc/j3_modem/j3inc/mcu_ipc.h |  3 +++
+ drivers/misc/j3_modem/mcu_ipc.c       | 19 +++++++++++++++++
+ 5 files changed, 66 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/j3_gnss/gnss_main.c b/drivers/misc/j3_gnss/gnss_main.c
+index c7cd311df..0ca88aae1 100644
+--- a/drivers/misc/j3_gnss/gnss_main.c
++++ b/drivers/misc/j3_gnss/gnss_main.c
+@@ -41,6 +41,8 @@
+ #endif
+ 
+ #include "gnss_prj.h"
++#include "pmu-gnss.h"
++#include "mcu_ipc.h"
+ 
+ extern struct shmem_conf shmem_conf;
+ 
+@@ -514,8 +516,17 @@ static int gnss_on_set(const char *val, const struct kernel_param *kp)
+ 	mutex_lock(&gnss_on_lock);
+ 	if (!gnss_on && !system_state)
+ 		ret = -EAGAIN;			/* not from the kernel command line */
+-	else if (!gnss_on)
+-		ret = platform_driver_register(&gnss_driver);
++	else if (!gnss_on) {
++		/* the mailbox and the PMU first: without them the driver would run into NULL pointers */
++		ret = gnss_pmu_map();
++		if (!ret)
++			ret = mcu_ipc_start_gnss();
++		if (!ret && (!shmem_conf.shmem_base || shmem_conf.shmem_size < SZ_2M))
++			ret = -ENOMEM;
++		if (!ret)
++			ret = platform_driver_register(&gnss_driver);
++		pr_info("j3-gnss: switched on: %d\n", ret);
++	}
+ 	if (!ret)
+ 		gnss_on = true;
+ 	mutex_unlock(&gnss_on_lock);
+diff --git a/drivers/misc/j3_gnss/pmu-gnss.c b/drivers/misc/j3_gnss/pmu-gnss.c
+index 984d8026d..d2d35367a 100644
+--- a/drivers/misc/j3_gnss/pmu-gnss.c
++++ b/drivers/misc/j3_gnss/pmu-gnss.c
+@@ -9,6 +9,36 @@
+ #include <soc/samsung/exynos-pmu.h>
+ #include "pmu-gnss.h"
+ 
++/*
++ * J3: exynos_pmu_read/write/update() of this tree belong to the Exynos 850 PMU driver. It never probes on the 7570 (NULL regmap) and its
++ * update writes to set/clear aliases (offset | 0xc000 / 0x8000) that the 7570 doesn't have. These do what the 3.18 kernel of the phone did.
++ */
++#ifndef USE_IOREMAP_NOPMU
++#include <linux/mfd/syscon.h>
++#include <linux/regmap.h>
++
++static struct regmap *gnss_pmureg;
++
++int gnss_pmu_map(void)
++{
++	struct regmap *r;
++
++	if (gnss_pmureg)
++		return 0;
++	r = syscon_regmap_lookup_by_compatible("samsung,exynos7570-pmu");
++	if (IS_ERR(r))
++		return PTR_ERR(r);
++	gnss_pmureg = r;
++	return 0;
++}
++
++#define exynos_pmu_read(off, val)		regmap_read(gnss_pmureg, off, val)
++#define exynos_pmu_write(off, val)		regmap_write(gnss_pmureg, off, val)
++#define exynos_pmu_update(off, mask, val)	regmap_update_bits(gnss_pmureg, off, mask, val)
++#else
++int gnss_pmu_map(void) { return 0; }
++#endif
++
+ static void __set_shdmem_size(struct gnss_ctl *gc, u32 reg_offset, u32 memsz)
+ {
+ 	u32 tmp;
+diff --git a/drivers/misc/j3_gnss/pmu-gnss.h b/drivers/misc/j3_gnss/pmu-gnss.h
+index 9c2e6851f..fd9d65b79 100644
+--- a/drivers/misc/j3_gnss/pmu-gnss.h
++++ b/drivers/misc/j3_gnss/pmu-gnss.h
+@@ -99,6 +99,7 @@ enum gnss_tcxo_mode {
+ };
+ 
+ struct gnss_ctl;
++extern int gnss_pmu_map(void);
+ extern int gnss_pmu_init_conf(struct gnss_ctl *);
+ extern int gnss_pmu_hold_reset(struct gnss_ctl *);
+ extern int gnss_pmu_release_reset(struct gnss_ctl *);
+diff --git a/drivers/misc/j3_modem/j3inc/mcu_ipc.h b/drivers/misc/j3_modem/j3inc/mcu_ipc.h
+index ecc530b08..a020bb75b 100644
+--- a/drivers/misc/j3_modem/j3inc/mcu_ipc.h
++++ b/drivers/misc/j3_modem/j3inc/mcu_ipc.h
+@@ -52,4 +52,7 @@ void mbox_update_value(enum mcu_ipc_region id, u32 mbx_num,
+ u32 mbox_extract_value(enum mcu_ipc_region id, u32 mbx_num, u32 mask, u32 pos);
+ void mbox_sw_reset(enum mcu_ipc_region id);
+ 
++/* J3: registers the mailbox of the GNSS core, also when the modem is off */
++int mcu_ipc_start_gnss(void);
++
+ #endif
+diff --git a/drivers/misc/j3_modem/mcu_ipc.c b/drivers/misc/j3_modem/mcu_ipc.c
+index 9f67e2470..919e13072 100644
+--- a/drivers/misc/j3_modem/mcu_ipc.c
++++ b/drivers/misc/j3_modem/mcu_ipc.c
+@@ -248,6 +248,10 @@ static int mcu_ipc_probe(struct platform_device *pdev)
+ 		return -EINVAL;
+ 	}
+ 
++	/* J3: with the modem off only the GNSS mailbox is used, and only after mcu_ipc_start_gnss() */
++	if (id != MCU_GNSS && !j3_modem_enabled)
++		return -ENODEV;
++
+ 	mcu_dat[id].id = id;
+ 	mcu_dat[id].mcu_ipc_dev = &pdev->dev;
+ 
+@@ -350,6 +354,21 @@ static struct platform_driver mcu_ipc_driver = {
+ };
+ j3_modem_platform_driver(mcu_ipc_driver);
+ 
++/* callers hold their own lock (j3_gnss.on) */
++int mcu_ipc_start_gnss(void)
++{
++	static bool registered;
++	int ret;
++
++	if (!j3_modem_enabled && !registered) {
++		ret = platform_driver_register(&mcu_ipc_driver);
++		if (ret)
++			return ret;
++		registered = true;
++	}
++	return IS_ERR_OR_NULL(mcu_dat[MCU_GNSS].ioaddr) ? -ENODEV : 0;
++}
++
+ MODULE_DESCRIPTION("MCU IPC driver");
+ MODULE_AUTHOR("<hy50.seo@samsung.com>");
+ MODULE_LICENSE("GPL");
+-- 
+2.25.1
+

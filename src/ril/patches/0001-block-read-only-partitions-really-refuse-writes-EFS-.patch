@@ -1,0 +1,133 @@
+From 434d8543d72e882fbf22b5100a5770da7351d4b7 Mon Sep 17 00:00:00 2001
+From: LOS_J3 Builder <builder@localhost>
+Date: Wed, 23 Dec 2026 08:33:24 +0100
+Subject: [PATCH 1/2] block: read-only partitions really refuse writes, EFS and
+ CPEFS always do
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ block/blk-core.c          | 40 ++++++++++++++++++++++++++++++++++-----
+ block/genhd.c             |  2 +-
+ block/partition-generic.c |  2 +-
+ include/linux/genhd.h     | 11 +++++++++++
+ 4 files changed, 48 insertions(+), 7 deletions(-)
+
+diff --git a/block/blk-core.c b/block/blk-core.c
+index 77c37d7ed..fda89e393 100644
+--- a/block/blk-core.c
++++ b/block/blk-core.c
+@@ -2171,20 +2171,50 @@ static inline bool bio_check_ro(struct bio *bio, struct hd_struct *part)
+ {
+ 	const int op = bio_op(bio);
+ 
+-	if (part->policy && op_is_write(op)) {
++	if (op_is_write(op) && j3_part_ro(part)) {
+ 		char b[BDEVNAME_SIZE];
+ 
+ 		if (op_is_flush(bio->bi_opf) && !bio_sectors(bio))
+ 			return false;
+-		pr_warn("Trying to write to read-only block-device %s (partno %d)\n",
++		pr_warn_ratelimited("Write to read-only block-device %s (partno %d) refused\n",
+ 			bio_devname(bio, b), part->partno);
+-		/* Older lvm-tools actually trigger this */
+-		return false;
++		/* J3 read-only guard: mainline 4.19 lets the write through here ("older lvm-tools") */
++		return true;
+ 	}
+ 
+ 	return false;
+ }
+ 
++/*
++ * J3 read-only guard, second half: a write through the whole-disk node (mmcblk0) must not reach a read-only partition.
++ * The read-only flag of the disk itself must NOT count here: when a big write to a writable partition is split, the rest
++ * comes back already remapped to the whole disk, and oneui9-roguard.sh sets mmcblk0 read-only while USERDATA is not.
++ */
++static bool j3_whole_disk_check_ro(struct bio *bio)
++{
++	struct disk_part_tbl *ptbl;
++	sector_t a = bio->bi_iter.bi_sector, z = a + bio_sectors(bio);
++	bool ro = false;
++	int i;
++
++	if (!op_is_write(bio_op(bio)) || !bio_sectors(bio))
++		return false;
++	rcu_read_lock();
++	ptbl = rcu_dereference(bio->bi_disk->part_tbl);
++	for (i = 1; ptbl && i < ptbl->len; i++) {
++		struct hd_struct *p = rcu_dereference(ptbl->part[i]);
++
++		if (p && a < p->start_sect + part_nr_sects_read(p) && z > p->start_sect && j3_part_ro(p)) {
++			pr_warn_ratelimited("J3: whole-disk write refused, sector %llu is in read-only partition %d\n",
++					    (unsigned long long)a, i);
++			ro = true;
++			break;
++		}
++	}
++	rcu_read_unlock();
++	return ro;
++}
++
+ static noinline int should_fail_bio(struct bio *bio)
+ {
+ 	if (should_fail_request(&bio->bi_disk->part0, bio->bi_iter.bi_size))
+@@ -2279,7 +2309,7 @@ generic_make_request_checks(struct bio *bio)
+ 		if (unlikely(blk_partition_remap(bio)))
+ 			goto end_io;
+ 	} else {
+-		if (unlikely(bio_check_ro(bio, &bio->bi_disk->part0)))
++		if (unlikely(j3_whole_disk_check_ro(bio)))
+ 			goto end_io;
+ 		if (unlikely(bio_check_eod(bio, get_capacity(bio->bi_disk))))
+ 			goto end_io;
+diff --git a/block/genhd.c b/block/genhd.c
+index 2688928d3..367b986d4 100644
+--- a/block/genhd.c
++++ b/block/genhd.c
+@@ -1781,7 +1781,7 @@ int bdev_read_only(struct block_device *bdev)
+ {
+ 	if (!bdev)
+ 		return 0;
+-	return bdev->bd_part->policy;
++	return j3_part_ro(bdev->bd_part);
+ }
+ 
+ EXPORT_SYMBOL(bdev_read_only);
+diff --git a/block/partition-generic.c b/block/partition-generic.c
+index 871f528dc..4a60fa5af 100644
+--- a/block/partition-generic.c
++++ b/block/partition-generic.c
+@@ -98,7 +98,7 @@ static ssize_t part_ro_show(struct device *dev,
+ 			    struct device_attribute *attr, char *buf)
+ {
+ 	struct hd_struct *p = dev_to_part(dev);
+-	return sprintf(buf, "%d\n", p->policy ? 1 : 0);
++	return sprintf(buf, "%d\n", j3_part_ro(p) ? 1 : 0);
+ }
+ 
+ static ssize_t part_alignment_offset_show(struct device *dev,
+diff --git a/include/linux/genhd.h b/include/linux/genhd.h
+index 6f53e4682..ecb744498 100644
+--- a/include/linux/genhd.h
++++ b/include/linux/genhd.h
+@@ -408,6 +408,17 @@ void part_dec_in_flight(struct request_queue *q, struct hd_struct *part,
+ void part_inc_in_flight(struct request_queue *q, struct hd_struct *part,
+ 			int rw);
+ 
++/*
++ * J3 read-only guard: the partitions with the phone's identity and radio calibration can't be recreated, so nothing
++ * running on this kernel may write them, whatever user space sets.
++ */
++#define J3_PART_GUARD 1
++static inline bool j3_part_ro(const struct hd_struct *p)
++{
++	return p->policy || (p->info && (!strcmp((const char *)p->info->volname, "EFS") ||
++					 !strcmp((const char *)p->info->volname, "CPEFS")));
++}
++
+ static inline struct partition_meta_info *alloc_part_info(struct gendisk *disk)
+ {
+ 	if (disk)
+-- 
+2.25.1
+

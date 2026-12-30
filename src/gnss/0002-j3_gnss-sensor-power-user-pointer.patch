@@ -1,0 +1,50 @@
+From d47e9da7f1109b627bbe053b19e32fbb9a319c79 Mon Sep 17 00:00:00 2001
+From: builder <builder@localhost>
+Date: Wed, 23 Dec 2026 23:58:13 +0100
+Subject: [PATCH] misc: j3_gnss: copy the sensor power argument from user
+ space, no crash without sensor pin or supply
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/misc/j3_gnss/gnss_keplerctl_device.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/j3_gnss/gnss_keplerctl_device.c b/drivers/misc/j3_gnss/gnss_keplerctl_device.c
+index 05bc03273..2bf55fd35 100644
+--- a/drivers/misc/j3_gnss/gnss_keplerctl_device.c
++++ b/drivers/misc/j3_gnss/gnss_keplerctl_device.c
+@@ -16,6 +16,7 @@
+ #include <linux/irq.h>
+ #include <linux/interrupt.h>
+ #include <linux/gpio.h>
++#include <linux/uaccess.h>
+ #include <linux/delay.h>
+ #include <linux/clk.h>
+ #include <linux/platform_device.h>
+@@ -339,7 +340,7 @@ static int kepler_change_gpio(struct gnss_ctl *gc)
+ 	int status = 0;
+ 
+ 	gif_err("Change GPIO for sensor\n");
+-	if (!IS_ERR(gc->gnss_sensor_gpio)) {
++	if (!IS_ERR_OR_NULL(gc->gnss_sensor_gpio)) {
+ 		status = pinctrl_select_state(gc->gnss_gpio, gc->gnss_sensor_gpio);
+ 		if (status) {
+ 			gif_err("Can't change sensor GPIO(%d)\n", status);
+@@ -355,7 +356,13 @@ static int kepler_change_gpio(struct gnss_ctl *gc)
+ static int kepler_set_sensor_power(struct gnss_ctl *gc, unsigned long arg)
+ {
+ 	int ret;
+-	int reg_en = *((enum sensor_power*)arg);
++	enum sensor_power reg_en;
++
++	/* stock read the user pointer directly: a crash with SW_TTBR0_PAN */
++	if (copy_from_user(&reg_en, (const void __user *)arg, sizeof(reg_en)))
++		return -EFAULT;
++	if (IS_ERR_OR_NULL(gc->vdd_sensor_reg))
++		return -ENODEV;
+ 
+ 	if (reg_en == 0) {
+ 		ret = regulator_disable(gc->vdd_sensor_reg);
+-- 
+2.25.1
+

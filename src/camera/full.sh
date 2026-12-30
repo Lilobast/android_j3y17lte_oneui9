@@ -1,0 +1,2 @@
+S=/mnt/e/Home/AI/LOS_J3/oneui9/src/camera; D=~/oneui9/kernel/cam/drivers/media/platform/exynos/fimc-is2; cp $S/kernel/j3-cam-test.c $D/
+bash $S/kb.sh Image exynos/exynos7570-j3y17lte-camera.dtb exynos/exynos7570-j3y17lte-panfrost.dtb > $S/kb-full.log 2>&1; echo rc=$?; grep -n "error:\|undefined\|multiple def\|warning:.*fimc\|fimc.*warning:" $S/kb-full.log | cut -c1-220 | head -40; tail -2 $S/kb-full.log; bash $S/post.sh

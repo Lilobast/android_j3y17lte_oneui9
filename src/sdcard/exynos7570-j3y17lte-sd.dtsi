@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * J3 SD card slot (dwmmc2). UNTESTED on the phone. Pins, supplies, timings from the stock 3.18 device tree.
+ * Rate on "ciu", gate on "ciu_gate", as LineageOS 24's pf73 does for the eMMC.
+ * First step: 4 bit high speed (about 43 MHz) at 2.8 V; no UHS, so the 1.8 V switch is never used.
+ */
+/ {
+	aliases {
+		mshc2 = &dwmmc_2;	/* mshc0 stays the eMMC (mmcblk0) */
+	};
+
+	sd_fixed_vcc: regulator-sd-vmmc {
+		compatible = "regulator-fixed";
+		regulator-name = "sd_vmmc";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&gpa0 3 0>;
+		enable-active-high;
+	};
+
+	dwmmc_2: dwmmc2@13560000 {
+		compatible = "samsung,exynos-dw-mshc";
+		reg = <0x0 0x13560000 0x2000>;
+		interrupts = <0 247 4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&clock 514>, <&clock 31>, <&clock 516>;
+		clock-names = "biu", "ciu", "ciu_gate";
+		pinctrl-names = "default";
+		pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus1 &sd2_bus4 &dwmmc2_cd_ext_irq>;
+		vmmc-supply = <&sd_fixed_vcc>;
+		vqmmc-supply = <&ldo4_reg>;
+		bus-width = <4>;
+		cap-sd-highspeed;
+		supports-highspeed;
+		supports-4bit;
+		max-frequency = <50000000>;
+		disable-wp;
+		card-detect = <&gpa0 1 0xf>;
+		sec-sd-slot-type = <2>;
+		samsung,no-sample-path-sel;
+		fifo-depth = <0x40>;
+		desc-size = <4>;
+		card-detect-delay = <200>;
+		data-timeout = <200>;
+		hto-timeout = <80>;
+		samsung,dw-mshc-ciu-div = <3>;
+		samsung,dw-mshc-sdr-timing = <3 0 2 0>;
+		samsung,dw-mshc-ddr-timing = <3 0 2 1>;
+		num-ref-clks = <9>;
+		ciu_clkin = <25 43 43 25 43 87 175 43 43>;
+		status = "okay";
+	};
+};

@@ -1,0 +1,3 @@
+# st.sh [seconds]: waits until something of mine finishes, then prints the state
+A=~/oneui9/agents/ril; x(){ ls -la $A/eo/arch/arm64/boot/Image $A/system.img $A/kout $A/sound/*.so $A/mini/log 2>/dev/null | md5sum; }; a=$(x); e=$(( $(date +%s) + ${1:-5} )); while [ $(date +%s) -lt $e ] && [ "$a" = "$(x)" ]; do sleep 5; done
+date; pgrep -af "^flock" | cut -c1-118; tail -1 $A/ek.log | cut -c1-90; tail -1 ~/oneui9/kernel/out-ril/build.log | cut -c1-90; ls -la $A/eo/arch/arm64/boot/Image $A/system.img $A/kout $A/sound/*.so 2>/dev/null | cut -c24-; awk '/MemAvail/{print int($2/1024) " MB free"}' /proc/meminfo

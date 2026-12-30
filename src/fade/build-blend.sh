@@ -1,0 +1,4 @@
+set -e; G=~/oneui9/agents/gpu; F=~/oneui9/agents/fade; mkdir -p $F; S=/mnt/e/Home/AI/LOS_J3/oneui9/src/fade; cd ~/los24; C=prebuilts/clang/host/linux-x86/clang-r596125; I=out/soong/.intermediates/bionic; V=android_vendor_arm64_armv8-a_cortex-a53
+$C/bin/clang -target aarch64-linux-android37 -O1 -fPIE -nostdlibinc -DANDROID -Wno-everything $(cat ~/oneui9/health.inc) -Iframeworks/native/opengl/include -c $S/blendbench.c -o $F/bb.o
+$C/bin/clang -target aarch64-linux-android37 -fuse-ld=lld -pie -nostdlib -Wl,-dynamic-linker,/system/bin/linker64 -Wl,-z,max-page-size=4096 -Wl,--allow-shlib-undefined -o $F/blendbench $I/libc/crtbegin_dynamic/$V/crtbegin_dynamic.o $F/bb.o $G/libEGL_mesa.so $G/libGLESv2_mesa.so $I/libc/libc/${V}_shared/libc.so $I/libc/crtend_android/$V/crtend_android.o
+cp $F/blendbench /mnt/e/Home/AI/LOS_J3/oneui9/logs-phone/run10/; ls -la $F/blendbench

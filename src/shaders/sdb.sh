@@ -1,0 +1,3 @@
+# sdb.sh file.glsl... : cost of each fragment shader on the T720 (bundles = ALU cycles)
+G=~/oneui9/agents/gpu; P=/mnt/e/Home/AI/LOS_J3/oneui9/src/shaders; X=~/oneui9/scr/sdb; [ $X -nt $P/sdb.c ] || gcc -O1 -I$G/host/include -I$G/mesa/include -o $X $P/sdb.c -L$G/prefix-host/lib -lEGL -lGLESv2 -Wl,-rpath,$G/prefix-host/lib || exit 1
+export MIDGARD_MESA_DEBUG=${MDBG:-shaderdb} LD_LIBRARY_PATH=$G/prefix-host/lib MESA_SHADER_CACHE_DISABLE=true PAN_MESA_DEBUG=${DBG:-shaderdb} MESA_LOADER_DRIVER_OVERRIDE=panfrost PAN_GPU_ID=${GPU:-0x720}; LD_PRELOAD=$G/prefix-host/lib/libpanfrost_noop_drm_shim.so $X "$@" 2>&1

@@ -1,0 +1,20 @@
+/dts-v1/;
+/ {	/* QEMU "virt" with just enough for the J3 kernel, plus the MFC node. Its registers are RAM outside the memory node */
+	#address-cells = <2>; #size-cells = <2>; compatible = "linux,dummy-virt"; interrupt-parent = <&gic>;
+	chosen { bootargs = "rdinit=/init loglevel=8 ignore_loglevel panic=0 initcall_blacklist=BLACKLIST"; linux,initrd-start = <0x4c000000>; linux,initrd-end = <0x4d000000>; };
+	memory@40000000 { device_type = "memory"; reg = <0 0x40000000 0 0x18000000>; };
+	reserved-memory { #address-cells = <2>; #size-cells = <2>; ranges;
+		log@46600000 { reg = <0 0x46600000 0 0x400000>; no-map; };
+		regs@58000000 { reg = <0 0x58000000 0 0x28000000>; no-map; };	/* QEMU sets the memory node to all of its RAM */
+		mfc_cma: mfc { compatible = "shared-dma-pool"; reusable; reg = <0 0x50000000 0 0x4000000>; };
+	};
+	psci { compatible = "arm,psci-0.2"; method = "hvc"; };
+	cpus { #address-cells = <1>; #size-cells = <0>;
+		cpu@0 { device_type = "cpu"; compatible = "arm,cortex-a53"; reg = <0>; enable-method = "psci"; };
+		cpu@1 { device_type = "cpu"; compatible = "arm,cortex-a53"; reg = <1>; enable-method = "psci"; }; };
+	timer { compatible = "arm,armv8-timer"; interrupts = <1 13 0x104 1 14 0x104 1 11 0x104 1 10 0x104>; always-on; };
+	gic: intc@8000000 { compatible = "arm,cortex-a15-gic"; #interrupt-cells = <3>; interrupt-controller; reg = <0 0x08000000 0 0x10000 0 0x08010000 0 0x10000>; };
+	chipid@10100000 { compatible = "samsung,exynos7570-chipid"; reg = <0 0x10100000 0 0x100>; };
+	clk: clk { compatible = "fixed-clock"; #clock-cells = <0>; clock-frequency = <415000000>; };
+	codec@5f000000 { compatible = "samsung,mfc-v10"; reg = <0 0x5f000000 0 0x10000>; interrupts = <0 100 4>; clocks = <&clk>; clock-names = "mfc"; memory-region = <&mfc_cma>; };
+};
