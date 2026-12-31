@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""sfblur.py <surfaceflinger in> <out>: fewer blur computations in Samsung's compositor, same look.
+"""sfblur.py <surfaceflinger in> <out>: fewer blur computations while something opens, same look.
 
 One UI 9 blurs the background of the open shade twice per frame (strength 250 for the window, 300 for the cards)
 and again for every small change of strength while something opens: 15-28 ms of GPU time per frame on the J3, 60 fps
 allow 16.7. Areas of equal strength share one result, and an unchanged strength over an unchanged background is
 kept from the frame before. So round the strength where SkiaRenderEngine::drawLayersInternal reads it (blur regions):
-  216 and more -> 250; 16..215 -> three significant bits (32,40,48,56,64,80,...,128,160,192); below 16 unchanged.
+  276 and more unchanged; 216..275 -> 250; 16..215 -> three significant bits (32,40,48,56,64,80,...,128,160,192); below 16 unchanged.
+The cards' 300 must NOT become 250 too (test image t38 did that): the cards lie over the already blurred window, so
+the two results differ, and with one strength each throws the other out of the compositor's memory: the shade then blurs
+in every frame, even standing still (measured 31 December 2026: 64 computations instead of 45).
 The motion itself keeps its 60 pictures per second. Blur stays live: a changed background is always blurred again.
 """
 import struct,sys
@@ -14,6 +17,8 @@ def w(b,o): return struct.unpack_from('<I',b,o)[0]
 def asm(cave):
     # w9-w11 are free here (a call follows), x0 and x8 must stay
     I=[0xB9400114,                 # ldr  w20,[x8]
+       0x7104529F,                 # cmp  w20,#276
+       None,                       # b.hs out
        0x7103629F,                 # cmp  w20,#216
        None,                       # b.hs big
        0x7100429F,                 # cmp  w20,#16
@@ -30,7 +35,8 @@ def asm(cave):
        0x52801F54,                 # big: mov w20,#250
        0xB9000114,                 # out: str w20,[x8]
        0xD65F03C0]                 # ret
-    I[2]=0x54000000|((14-2)<<5)|2; I[4]=0x54000000|((15-4)<<5)|3
+    big,out=16,17
+    I[2]=0x54000000|((out-2)<<5)|2; I[4]=0x54000000|((big-4)<<5)|2; I[6]=0x54000000|((out-6)<<5)|3
     return struct.pack('<%dI'%len(I),*I)
 def patch(b):
     b=bytearray(b)
@@ -48,6 +54,7 @@ def patch(b):
     struct.pack_into('<QQ',b,p+32,cave+len(code)-va,cave+len(code)-va)
     return bytes(b),cave
 def q(r): 
+    if r>=276: return r
     if r>=216: return 250
     if r<16: return r
     s=r.bit_length()-3; return (r+((1<<s)>>1))>>s<<s

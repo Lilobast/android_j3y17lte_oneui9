@@ -23,7 +23,7 @@ for b in ('lib64','bin'):
         m=os.stat(p).st_mode; os.unlink(p); open(p,'wb').write(b2); os.chmod(p,m); print('ret patch',c,p[len(sys.argv[1]):]); t+=c
 print('total',t)
 P
-# 1b. compositor: one blur computation per frame instead of two, same look (src/sfblur/sfblur.py says why)
+# 1b. compositor: fewer blur strengths while something opens, same look (src/sfblur/sfblur.py says why)
 F=$Y/bin/surfaceflinger; python3 -I $S/../src/sfblur/sfblur.py $F $W/build/sf.new; cp --remove-destination $W/build/sf.new $F; chmod 755 $F; rm $W/build/sf.new
 # 2. init: no EFS access, no reboot when a service fails (bring-up)
 for f in $(find $Y/etc/init $Y/system_ext/etc/init $Y/product/etc/init $V/etc/init $R/*.rc -name '*.rc' 2>/dev/null); do
