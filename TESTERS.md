@@ -1,6 +1,6 @@
 # One UI 9 (Android 17) on the Galaxy J3 2017: test guide (test28 and newer)
 
-**test37 runs faster than stock (CPU and memory): read `test37-tester-notes.md` first.**
+**test40 runs faster than stock (CPU and memory): read `test40-tester-notes.md` first.**
 
 For the SM-J330F/FN/G/DS (`j3y17lte`) only. The installer refuses other phones. An experiment, **not for daily use**.
 
@@ -24,7 +24,7 @@ Calls and SMS with a SIM, mobile data, GPS outside, Bluetooth audio, headphones,
 - With a SIM card the phone does not go into deep sleep, so the battery drains faster. Without a SIM it sleeps.
 - There is no setup wizard on the first start: the phone opens the home screen. Set language, Wi-Fi, date and screen lock yourself in Settings.
 - Opening the quick settings can take about half a second before the panel moves.
-- **Slow after opening Developer options (test37 and older):** Settings keeps running in a loop and takes about 40 % of the processor. Close Settings in the recent apps after using that page, or run `adb shell setprop logd.logpersistd.enable true` after each start. Fixed in the next build.
+- **Slow after opening Developer options (test37 and older):** Settings keeps running in a loop and takes about 40 % of the processor. Close Settings in the recent apps after using that page, or run `adb shell setprop logd.logpersistd.enable true` after each start. Fixed in test40.
 - Samsung account, Knox, Pay, Secure Folder and other parts that need a genuine Samsung phone don't work.
 - No updates over the air.
 
