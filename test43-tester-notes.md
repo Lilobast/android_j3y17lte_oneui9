@@ -21,6 +21,7 @@
 - Back on: delete that file, and `/data/misc/o9speed.bad` if it exists.
 
 ## Not working or not proven
+- Setup, Google sign-in page: the popup "Skip account setup?" looks squashed. Its buttons work. Tell us about other web pages that look squashed.
 - SIM: calls, SMS, mobile data and the second SIM. GPS outdoors.
 - Standby battery use is still too high.
 
