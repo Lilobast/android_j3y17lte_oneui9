@@ -59,7 +59,7 @@ ok "J3 brightness overlay present, allowed and right" "sudo cp $M/system/product
 ok "no compass declared; fingerprint stays (System UI crashes without it)" "! sudo grep -rqE 'name=\"android.hardware.sensor.compass\"' $M/system/etc/permissions $V/etc/permissions && sudo test -s $M/system/etc/permissions/android.hardware.fingerprint.xml"
 ok "charging flags of the S24 FE gone, flags file intact" "! sudo grep -qE 'FEATURE_BATTERY_SUPPORT_(HV|WIRELESS|BSOH|PASS|LONGLIFE_FORCE)' $M/system/etc/floating_feature.xml && sudo python3 -I -c \"import xml.dom.minidom as m;assert len(m.parse('$M/system/etc/floating_feature.xml').getElementsByTagName('*'))>200\""
 ok "file transfer over USB is the default once the phone is unlocked" "sudo grep -q 'svc usb setScreenUnlockedFunctions mtp' $V/bin/o9apps.sh"
-ok "compositor: blur strengths rounded (300 stays 300)" "python3 -I $(dirname "$(readlink -f "$0")")/../src/sfblur/sfblur.py --check $M/system/bin/surfaceflinger"
+ok "compositor: blur strengths rounded and cards without a second picture, in drawing and keep list" "python3 -I $(dirname "$(readlink -f "$0")")/../src/sfblur/sfblur.py --check $M/system/bin/surfaceflinger"
 ok "Developer options loop fix, USB debugging question again after the unlock" "sudo grep -q '^setprop logd.logpersistd.enable true' $V/bin/o9apps.sh && sudo grep -q 'ctl.restart adbd' $V/bin/o9apps.sh"
 ok "kept window pictures are off (camera needs the memory)" "sudo grep -q 'ion_cma_keep/parameters/keep_mb 0' $V/etc/init/oneui9.rc"
 ok "higher speeds only after the start, off again after two crashes, a normal restart does not count" "sudo grep -q 'o9speed.bad' $V/bin/o9apps.sh && sudo grep -A2 '^on shutdown' $V/etc/init/oneui9.rc | grep -q o9speed.try"
