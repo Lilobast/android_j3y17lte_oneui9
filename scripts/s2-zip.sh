@@ -7,5 +7,6 @@ E="The phone returns to TWRP by itself after 15 minutes."; [ -z "$TESTER" ] || E
 sed "s/@END@/$E/; s/@SYS_SIZE@/$(stat -c %s $1)/; s/@SYS_SHA@/$(h $1)/; s/@BOOT_SIZE@/$(stat -c %s $2)/; s/@BOOT_SHA@/$(h $2)/" $S/zip-update-binary.sh | tr -d '\r' > $W/META-INF/com/google/android/update-binary
 grep -q '@[A-Z_]*@' $W/META-INF/com/google/android/update-binary && { echo "placeholder left"; exit 1; }
 chmod 755 $W/META-INF/com/google/android/update-binary; echo "# see update-binary" > $W/META-INF/com/google/android/updater-script
-rm -f $O; cd $W; zip -q -X -4 $O META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script boot.img system.img; ls -la $O
+# -4 is enough without Google; with it only the strongest level stays below the limit
+rm -f $O; cd $W; zip -q -X -$([ -n "$GMS" ] && echo 9 || echo 4) $O META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script boot.img system.img; ls -la $O
 [ $(stat -c %s $O) -lt 2147000000 ] || { echo "ZIP TOO BIG for TWRP: $(stat -c %s $O) bytes, limit 2147483647"; exit 1; }

@@ -8,12 +8,14 @@ cp -al $F/system $R
 # layout of our phone: everything in SYSTEM, /vendor and /product are links into it
 rm $Y/product $Y/vendor; rmdir $R/product $R/vendor; ln -s /system/product $R/product; ln -s /system/vendor $R/vendor
 cp -al $F/product $Y/product; bash $S/s2-vendor.sh; (cd $W/vendor-src; sha256sum --quiet -c ../vendor-src.sha256); cp -a $W/vendor-src $Y/vendor; mkdir -p $R/cpefs
+# GMS=1: Google Play services and Play Store, Galaxy Store and the setup wizard, all from the donor (s2-keep-gms.txt)
 # apps: keep list only
-K=" $(grep -v '^#' $S/s2-keep.txt | tr '\n' ' ') "
+K=" $(grep -v '^#' $S/s2-keep.txt | tr '\n' ' ')$([ -z "$GMS" ] || grep -v '^#' $S/s2-keep-gms.txt | tr '\n' ' ') "
 for d in $Y/app $Y/priv-app $Y/system_ext/app $Y/system_ext/priv-app $Y/product/app $Y/product/priv-app; do for a in $d/*; do case "$K" in *" $(basename $a) "*) ;; *) rm -rf "$a";; esac; done; done
 for a in $K; do [ -n "$(ls -d $Y/{,system_ext/,product/}{app,priv-app}/$a 2>/dev/null)" ] || echo "keep-list name not found: $a"; done
 # data only the camera, AI and preinstalled content use
-rm -rf $Y/saiv $Y/cameradata $Y/hidden $Y/preload $Y/product/usr/srec $Y/product/apex/com.google.android.gmssystem* $R/{dpolicy_system,sepolicy_version}
+rm -rf $Y/saiv $Y/cameradata $Y/hidden $Y/preload $Y/product/usr/srec $R/{dpolicy_system,sepolicy_version}
+[ -n "$GMS" ] || rm -rf $Y/product/apex/com.google.android.gmssystem*
 (cd $Y/etc; rm -rf mediacontextanalyzer objectremoval reflectionremoval style_transfer mfcontents mss_v* shadowremoval ailasso ailassomatting fastScanner.tflite ardoodle inpainting)
 (cd $Y/lib64; ls | grep -E 'multisourcesep|sag_ai_sound|VoiceCommandEngine|voice_booster|arcsoft|dualcam|\.camera\.samsung|spenocr|tensorflow|tflite|videoeditor|photohdr|high_dynamic|MultiFrameProc|veengine|opencv|OpenCv|kumiho|sthmbc|mafpc' > $W/build/removed-libs.txt; xargs rm -rf < $W/build/removed-libs.txt)
 rm -f $Y/bin/mafpc_write

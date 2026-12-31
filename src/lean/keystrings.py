@@ -11,5 +11,6 @@ back=b''.join((lambda m:m.to_bytes((m.bit_length()+7)//8,'big'))(pow(int.from_by
 m=re.search(r'^ro.product.system.model=(.*)$',open(R+'/build.prop').read(),re.M); models={m[1].strip()} if m else set()
 for p in ('product/etc/build.prop','vendor/build.prop','vendor/odm/etc/build.prop','system_ext/etc/build.prop','build.prop'):
     if os.path.exists(R+'/'+p): models|={k.strip() for k in re.findall(r'^ro\.product\.(?:\w+\.)?model=(.+)$',open(R+'/'+p,errors='replace').read(),re.M)}
+models|={'SM-J330'+v for v in ('F','FN','G','L','N')}   # the model name comes from the bootloader (j3model.rc)
 for k in models: open(f'{R}/etc/{k}_keystrings.dat','wb').write(out); os.chmod(f'{R}/etc/{k}_keystrings.dat',0o644)
 assert models; print('dialer codes:',' '.join(c[0] for c in C),'for',models)

@@ -1,0 +1,30 @@
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -1687,6 +1687,27 @@
+    if (usage & PIPE_MAP_DISCARD_WHOLE_RESOURCE)
+       rsrc->mirror_valid = false; /* J3 texmirror: discard */
+ 
++   /* J3 earlymirror: first write into an empty texture covers only a part of it,
++    * so this is a sheet that is filled piece by piece (letters, icons). Start its
++    * cached copy now, while there is nothing to read back: without it every later
++    * piece waits for the GPU as soon as the sheet is in use. */
++   if ((usage & PIPE_MAP_WRITE) && resource->target == PIPE_TEXTURE_2D &&
++       level == 0 && resource->last_level == 0 && resource->nr_samples <= 1 &&
++       !(usage & (PIPE_MAP_DISCARD_WHOLE_RESOURCE | PIPE_MAP_UNSYNCHRONIZED)) &&
++       !(resource->flags & PIPE_RESOURCE_FLAG_MAP_PERSISTENT) &&
++       !(bo->flags & PAN_BO_SHARED) && !BITSET_TEST(rsrc->valid.data, 0) &&
++       panfrost_bo_size(bo) > (1u << 20) && panfrost_bo_size(bo) <= (8u << 20) &&
++       pan_mirror_eligible(rsrc) && !pan_mirror_usable(rsrc) &&
++       !panfrost_any_batch_writes_rsrc(ctx, rsrc)) {
++      free(rsrc->cpu_mirror);
++      rsrc->mirror_size = panfrost_bo_size(bo);
++      rsrc->cpu_mirror = calloc(1, rsrc->mirror_size); /* pages come when written */
++      rsrc->mirror_modifier = rsrc->modifier;
++      rsrc->mirror_valid = rsrc->cpu_mirror != NULL;
++      if (!rsrc->cpu_mirror)
++         rsrc->mirror_size = 0;
++   }
++
+    /* J3 busycopy: small texture still read by submitted GPU work -> copy instead of waiting */
+    const bool j3_busy_copy =
+       resource->target != PIPE_BUFFER && !rsrc->separate_stencil &&

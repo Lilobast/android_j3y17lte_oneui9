@@ -41,7 +41,7 @@ static char *fade_fast(const char *src, int steps, int noise)
 static char *fade_hwblend(const char *src)
 {
    static const char rd[] = " = gl_LastFragData[0];\n"; const char *p = strstr(src, rd); char d[64], s[64], a[64], c[64], o[64]; static const int M = 1200;
-   if (!p || strstr(p + 5, "gl_LastFragData") || strstr(src, "dFd") || strstr(src, "discard")) return NULL;
+   if (!p || strstr(src, "dFd") || strstr(src, "discard")) return NULL;
    const char *l = p; while (l > src && l[-1] != '\n') l--;
    if (p - l < 1 || p - l > 60) return NULL;
    memcpy(d, l, p - l); d[p - l] = 0;
@@ -52,7 +52,13 @@ static char *fade_hwblend(const char *src)
    char *want = (char *)malloc(M), *r = NULL; if (!want) return NULL;
    snprintf(want, M, "%s = gl_LastFragData[0];\nmediump float %s = %s.w + (1.0 - %s.w) * %s.w;\nmediump vec3 %s = %s.xyz * %s.w + (1.0 - %s.w) * %s.xyz;\n"
       "mediump vec4 %s = vec4(%s, %s);\n{\ngl_FragColor = %s;\n}\n}\n", d, a, s, s, d, c, s, s, s, d, o, c, a, o);
-   if (!strcmp(l, want)) {
+   /* with a smoothed edge (the list is stretched): c * blend + (1 - c) * target is the same as blending with the alpha times c */
+   static const char cv[] = "gl_FragColor = outputCoverage_S0 * gl_FragColor + (vec4(1.0) - outputCoverage_S0) * gl_LastFragData[0];\n}\n}\n";
+   size_t w = strlen(want) - 4; const char *k = strstr(src, "mediump vec4 outputCoverage_S0 = vec4(coverage);\n");
+   if (k && k < l && !strncmp(l, want, w) && !strcmp(l + w, cv)) {
+      size_t h = l - src; r = (char *)malloc(h + 300);
+      if (r) { memcpy(r, src, h); snprintf(r + h, 300, "gl_FragColor = vec4(%s.xyz, %s.w * coverage);\n}\n" FADE_MARK, s, s); }
+   } else if (!strcmp(l, want)) {
       size_t h = l - src; r = (char *)malloc(h + 300);
       if (r) { memcpy(r, src, h); snprintf(r + h, 300, "gl_FragColor = %s;\n}\n" FADE_MARK, s); }
    }

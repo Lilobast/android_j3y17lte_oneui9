@@ -1,0 +1,1 @@
+package com.honeyspace.common.taskscene; public class SceneStateInfo { public final java.util.List getDestCropBounds(float f) { return null; } public final java.util.List getDestBgCropBounds(float f, float inset) { return null; } }

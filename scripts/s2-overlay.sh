@@ -23,10 +23,11 @@ mk screen android <<'I'
 <!-- no on-screen navigation: for apps that read this value without asking whether a bar is there (the dock is fixed by SupportHardKeyNavigationBar in s2-patch.sh) -->
 <dimen name="navigation_bar_height">16dp</dimen>
 I
-# no setup wizard in the image: without these two, Settings closes itself and quick settings stay shut
-mk setup com.android.providers.settings <<'I'
-<bool name="def_device_provisioned">true</bool>
-<bool name="def_user_setup_complete">true</bool>
+# no setup wizard in the image: without these two, Settings closes itself and quick settings stay shut (GMS=1 has the wizard, which sets them)
+[ -n "$GMS" ] && done=false || done=true
+mk setup com.android.providers.settings <<I
+<bool name="def_device_provisioned">$done</bool>
+<bool name="def_user_setup_complete">$done</bool>
 <bool name="def_bluetooth_on">false</bool>
 <bool name="def_screen_brightness_automatic_mode">false</bool>
 I

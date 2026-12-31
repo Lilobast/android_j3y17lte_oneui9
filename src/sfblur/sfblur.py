@@ -10,6 +10,11 @@ The J3 needs 15-28 ms of GPU time for a frame that computes blur; 60 fps allow 1
    shade) made the compositor finish the window so far, take a new picture of it and blur that. Now it blurs the same
    background as the area below. All that is lost is the lower area's own adjustment in the cards' background (shade:
    10 % contrast, no colour curve): 0.3 to 1.4 of 255 steps. Each area keeps its strength and colour curve.
+3. Background picture (LIVE). The compositor draws the background into the screen buffer and copies it, full size, to have
+   something to blur (4.2 ms of GPU time); the copy also saves drawing the background again while it does not change. While
+   it moves, each copy was thrown away unused. Now: first new background = copy, as before; new again right after = moving:
+   the blur reads the screen buffer directly (makeTemporaryImage, Samsung's own way out when a copy fails; blurs too weak
+   for it still get their copy there), and only every 8th picture is a copy, to notice that the background stands still.
 Blur stays live: a changed background is always blurred again.
 
 Both must be changed in TWO places: where the areas are drawn (SkiaRenderEngine::drawLayersInternal) and where the
@@ -20,6 +25,23 @@ import struct,sys
 DRAW=0x40d89c                      # ldr w20,[x8]        x8 = area (0x90 bytes each), strength first; a call follows
 LIST=0x5df02c                      # ldr w8,[sp,#0x68]   the strength as the list builder copied it
 SAME=((0x40d904,0x41189c),(0x5def34,0x5defa0)) # b.ls "no earlier area of this window below" -> always (drawing, list)
+PIC=0x40b508                       # cbz x27,0x40d66c    no kept picture of the background -> make a copy
+KEEP=0x40b6ac                      # cbnz x8,0x40b700    a kept picture exists -> don't keep this one
+DEAD=(0x4118a4,0x41194c)           # "finish the window so far, take a new picture": unreachable since SAME; the additions go here
+CNT=0x92e320                       # new variable behind .bss: new backgrounds in a row
+def live():
+    c=DEAD[0]; pg=CNT&~0xfff; lo=(CNT&0xfff)>>2
+    def adrp(pc,r): d=(pg>>12)-(pc>>12); return 0x90000000|(d&3)<<29|(d>>2&0x7ffff)<<5|r
+    B=lambda t:lambda pc:0x14000000|((t-pc)>>2)&0x3ffffff
+    C=lambda t,cond:lambda pc:0x54000000|(((t-pc)>>2)&0x7ffff)<<5|cond
+    NZ=lambda t,r:lambda pc:0xB5000000|(((t-pc)>>2)&0x7ffff)<<5|r
+    I=[lambda pc:adrp(pc,10), NZ(c+4*8,27),
+       0xB9400149|lo<<10, 0x1100052B, 0xB900014B|lo<<10,   # ldr w9,[x10,cnt] / add w11,w9,#1 / str w11,[x10,cnt]
+       0x7200093F, C(0x40d66c,0), B(0x40b518),              # tst w9,#7 / b.eq copy / b direct
+       0xB900015F|lo<<10, B(0x40b50c),                      # kept picture: str wzr,[x10,cnt]
+       NZ(0x40b700,8), lambda pc:adrp(pc,10), 0xB9400149|lo<<10, 0x51000529,  # KEEP: ldr w9 / sub w9,w9,#1
+       0x7200093F, C(0x40b700,1), B(0x40b6b0)]              # tst w9,#7 / b.ne: read directly, must not be kept
+    return struct.pack('<%dI'%len(I),*[x(c+4*i) if callable(x) else x for i,x in enumerate(I)]),c,c+4*10
 def w(b,o): return struct.unpack_from('<I',b,o)[0]
 def asm(load,r,store=None):        # w9-w11 are free at both places
     cmp=lambda v: 0x7100001F|v<<10|r<<5
@@ -55,6 +77,13 @@ def patch(b):
     for s,x in ADD: struct.pack_into('<I',b,s,0x94000000|((c-s)>>2)&0x3ffffff); c+=len(x)
     for s,d in SAME: assert w(b,s)==0x54000000|((d-s)>>2)<<5|9; struct.pack_into('<I',b,s,0x14000000|(d-s)>>2)
     struct.pack_into('<QQ',b,p+32,c-va,c-va)
+    assert w(b,PIC)==0xB4000000|((0x40d66c-PIC)>>2)<<5|27 and w(b,KEEP)==0xB5000000|((0x40b700-KEEP)>>2)<<5|8,'not the expected build (picture)'
+    x,one,two=live(); assert len(x)<=DEAD[1]-DEAD[0] and w(b,DEAD[0])==0xF940CFE8 # ldr x8,[sp,#0x198]
+    b[one:one+len(x)]=x; struct.pack_into('<I',b,PIC,0x14000000|(one-PIC)>>2); struct.pack_into('<I',b,KEEP,0x14000000|(two-KEEP)>>2)
+    for i in range(n):              # four more bytes of zeroed memory for the counter
+        q=ph+56*i; t,fl,_,v,_,f,m,_=struct.unpack_from('<IIQQQQQQ',b,q)
+        if t==1 and fl&2 and v<=CNT<v+m+0x100: assert v+m<=CNT and v+m>>12==CNT>>12; struct.pack_into('<Q',b,q+40,CNT+4-v); break
+    else: raise SystemExit('no .bss')
     return bytes(b),cave
 def q(r):
     if r>=276 or r<16: return r
@@ -64,6 +93,7 @@ def check(b):
     for s,x in ADD:
         o=w(b,s); assert o>>26==0x25,'not patched'; c=s+((o&0x3ffffff)<<2); assert b[c:c+len(x)]==x,'other addition'
     for s,d in SAME: assert w(b,s)==0x14000000|(d-s)>>2,'areas not patched'
+    x,one,two=live(); assert b[one:one+len(x)]==x and w(b,PIC)==0x14000000|(one-PIC)>>2 and w(b,KEEP)==0x14000000|(two-KEEP)>>2,'picture not patched'
 if __name__=='__main__':
     if sys.argv[1]=='--check': check(open(sys.argv[2],'rb').read()); sys.exit()
     o,c=patch(open(sys.argv[1],'rb').read()); open(sys.argv[2],'wb').write(o); print('patched, additions at %#x'%c)

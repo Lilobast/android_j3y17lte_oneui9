@@ -69,6 +69,11 @@ on init
     write /sys/module/ion_cma_keep/parameters/keep_mb 0
 on boot
     exec_background u:r:vendor_init:s0 root root -- /system/bin/sh /vendor/bin/oneui9-wifimac.sh
+# screen modes and blue light filter of the panel (src/kernel-mdnie.py)
+    chown system system /sys/class/mdnie/mdnie/mode
+    chown system system /sys/class/mdnie/mdnie/scenario
+    chown system system /sys/class/mdnie/mdnie/night_mode
+    chown system system /sys/class/mdnie/mdnie/whiteRGB
 # the app on screen gets the processor before background work (nobody set these: all groups weighed the same)
     write /dev/cpuctl/top-app/cpu.shares 4096
     write /dev/cpuctl/foreground_window/cpu.shares 4096
@@ -128,6 +133,10 @@ for r in fabric_crypto kss.init misctrl kcmdlinectrl kcmdlinemodprobe mtectrl in
 rm -f $V/etc/init/rild.rc
 # no modem in this image: these poll the radio service forever, and at_distributor (root) looks in /efs and PARAM
 sed -i -E '/^service (at_distributor|SMD-daemon|DR-daemon|BCS-daemon|imsd) /a\    disabled' $Y/etc/init/init.rilcommon.rc $Y/etc/init/init.rilchip.slsi.rc $Y/etc/init/imsd.rc
+# with the setup wizard, the wizard itself says when the setup is done
+[ -z "$GMS" ] || { sed -i -E '/settings put (global device_provisioned|secure user_setup_complete) 1$/d' $V/etc/init/oneui9.rc; [ $(grep -c '/system/bin/settings put' $V/etc/init/oneui9.rc) = 2 ]
+ cp $S/oneui9-setupguard.sh $V/bin/; chmod 755 $V/bin/oneui9-setupguard.sh
+ printf 'on property:sys.boot_completed=1\n    exec_background u:r:shell:s0 shell shell -- /system/bin/sh /vendor/bin/oneui9-setupguard.sh\n' >> $V/etc/init/oneui9.rc; }
 # steady Wi-Fi address made from the serial number (the real one is in EFS, which we never touch)
 cp $S/s2-wifimac.sh $V/bin/oneui9-wifimac.sh; chmod 755 $V/bin/oneui9-wifimac.sh
 # Samsung user names used by the donor's init files
@@ -164,7 +173,7 @@ echo "c405d35ca81a31d97f291a41192014ba3ee68dbdc33ad8b5e427737e60db7b30  $W/mfc/m
 [ ! -e $V/etc/public.libraries.txt ] || grep -qx libOpenCL.so $V/etc/public.libraries.txt || { echo "vendor library list exists, look first"; exit 1; }
 rm -f $V/etc/public.libraries.txt; echo libOpenCL.so > $V/etc/public.libraries.txt; chmod 644 $V/etc/public.libraries.txt
 # permissions split from apps we removed (Google Play services) would kill system_server
-python3 -I - $Y/product/etc/permissions/split-permissions-google.xml <<'P'
+[ -n "$GMS" ] || python3 -I - $Y/product/etc/permissions/split-permissions-google.xml <<'P'
 import re,sys,os
 p=sys.argv[1]; s=open(p).read(); s2,n=re.subn(r'\s*<split-permission\s+name="com\.google\.android\.gms\.[^"]*".*?</split-permission>','',s,flags=re.S); assert n>=1; os.unlink(p); open(p,'w').write(s2); os.chmod(p,0o644); print('split permissions removed:',n)
 P
@@ -199,6 +208,9 @@ sed -i '/^ro\.frp\.pst=/d' $Y/product/etc/build.prop; sed -i '/by-name\/PERSISTE
 sed -i -E 's/^(ro\.odm\.product\.cpu\.abilist)=.*/\1=arm64-v8a/; s/^(ro\.odm\.product\.cpu\.abilist32)=.*/\1=/' $V/odm/etc/build.prop
 sed -i -E 's/^ro.adb.secure=1/ro.adb.secure=0/; s/^ro.debuggable=0/ro.debuggable=1/' $Y/build.prop $Y/product/etc/build.prop $Y/system_ext/etc/build.prop
 sed -i -E '/^(debug\.hwui\.renderer|ro\.hwui\.use_vulkan|ro\.zygote|ro\.vendor\.product\.cpu\.abilist.*|ro\.bionic\.2nd.*|dalvik\.vm\.isa\.arm\..*|persist\.sys\.usb\.config|ro\.config\.(ringtone|notification_sound|alarm_alert))=/d' $V/build.prop
+# model name: what the bootloader of this phone reports (SM-J330F, SM-J330FN, SM-J330G...) instead of the donor's SM-S721B (user, 2026-12-31)
+for f in $Y/build.prop $Y/product/etc/build.prop $Y/system_ext/etc/build.prop $V/build.prop $V/odm/etc/build.prop $V/odm_dlkm/etc/build.prop $V/vendor_dlkm/etc/build.prop; do [ ! -f $f ] || sed -i -E '/^ro\.product\.([a-z_]+\.)?model=/d' $f; done
+{ echo 'on early-init'; for p in '' system. product. system_ext. vendor. odm.; do echo "    setprop ro.product.${p}model \${ro.boot.em.model:-SM-J330F}"; done; } > $Y/etc/init/j3model.rc; chmod 644 $Y/etc/init/j3model.rc
 # things the J3 does not have or need (user, 2026-12-26): DeX (Settings always shows it on phones without a DisplayPort driver: its menu line gets the controller of the missing Quick Share), covers, always-on display
 for f in com.sec.feature.cover com.sec.feature.cover.flip com.sec.feature.cover.sview com.sec.feature.cover.clearcameraviewcover com.sec.feature.nfc_authentication_cover com.samsung.feature.aodservice_v10; do rm $Y/etc/permissions/$f.xml; done
 echo '<?xml version="1.0" encoding="utf-8"?><config><component-override package="com.sec.android.app.launcher" class="com.honeyspace.dexservice.DesktopModeTile" enabled="false"/></config>' > $Y/etc/sysconfig/oneui9-j3.xml; chmod 644 $Y/etc/sysconfig/oneui9-j3.xml
@@ -255,6 +267,7 @@ cp --remove-destination $Q/product_sepolicy_and_mapping.sha256 $Z/precompiled_se
 (cd $W/pin/vendor && find . -type f) | while read f; do cp --remove-destination $W/pin/vendor/$f $V/$f; done; cp --remove-destination $W/pin/fstab $W/build/fstab
 # composer: the planes can't scale, so only the scaled layer goes to the GPU, not all of them (camera, app opening/closing); 2026-12-25: rejected frames 75 % -> 0
 # only here, after the pinned vendor files: written earlier these lines are overwritten (test26's first build)
+[ -z "$GMS" ] || { sed -i '/^ro.setupwizard.mode=/d' $V/build.prop; grep -q '^ro.setupwizard.mode=OPTIONAL' $Y/product/etc/build.prop; }
 grep -q '^persist.vendor.j3.mfc=' $V/build.prop || echo persist.vendor.j3.mfc=1 >> $V/build.prop
 [ -z "$TESTER" ] || echo ro.vendor.j3.tester=1 >> $V/build.prop
 grep -q '^vendor.hwc.drm.scale_with_gpu=' $V/build.prop || echo 'vendor.hwc.drm.scale_with_gpu=1' >> $V/build.prop
@@ -264,12 +277,19 @@ grep -q '^vendor.hwc.drm.scale_with_gpu=' $V/build.prop || echo 'vendor.hwc.drm.
 # the J3's flat screen: no camera hole to animate around; corner value 3.5 -> 1.0: status bar side space (10-r)*r-1 = 8 dp instead of 22. Never remove or empty CORNER_ROUND: System UI parses it unchecked and crashes
 F=$Y/etc/floating_feature.xml; [ $(grep -c 'SYSTEMUI_CONFIG_CORNER_ROUND>3.5<' $F) = 1 ] && [ $(grep -c '<SEC_FLOATING_FEATURE_LOCKSCREEN_CONFIG_PUNCHHOLE_VI>.*</SEC_FLOATING_FEATURE_LOCKSCREEN_CONFIG_PUNCHHOLE_VI>' $F) = 1 ]
 sed -E '/<SEC_FLOATING_FEATURE_LOCKSCREEN_CONFIG_PUNCHHOLE_VI>/d; s/SupportLightNavigationBar\|SupportCustomBgColor/SupportLightNavigationBar|SupportHardKeyNavigationBar|SupportCustomBgColor/; s/(SYSTEMUI_CONFIG_CORNER_ROUND>)3\.5</\11.0</; s#^( *)(<SEC_FLOATING_FEATURE_AUDIO_CONFIG_VOLUMEMONITOR_STAGE>)#\1<SEC_FLOATING_FEATURE_AUDIO_CONFIG_VOLUME_PANEL_POSITION>left</SEC_FLOATING_FEATURE_AUDIO_CONFIG_VOLUME_PANEL_POSITION>\n\1\2#' $F > $W/build/ff.xml; [ $(grep -c 'VOLUME_PANEL_POSITION>left<' $W/build/ff.xml) = 1 ]; cp --remove-destination $W/build/ff.xml $F; chmod 644 $F; python3 -I -c 'import sys,xml.dom.minidom as m; m.parse(sys.argv[1])' $F
+sed -i '/^ro\.product\.vendor\.model=/d' $V/build.prop   # vendor model from the bootloader too (j3model.rc); the pinned build.prop brought its own
 grep -q '^debug.j3cam.full=' $V/build.prop || echo 'debug.j3cam.full=1' >> $V/build.prop
 bash $S/s2-smooth9.sh $V $W/build/fstab
 cat $P/plat_file_contexts $X/system_ext_file_contexts $Q/product_file_contexts $Z/vendor_file_contexts > $W/build/fc
 # 6a. Mesa: the fading list edges of Samsung's apps blend on the GPU instead of reading the picture back (src/fade, 7 times faster, same picture)
-cp --remove-destination ~/oneui9/agents/fade/libgallium_dri.fast.so $V/lib64/libgallium_dri.so; chmod 644 $V/lib64/libgallium_dri.so
+cp --remove-destination ~/oneui9/agents/fade/libgallium_dri.early2.so $V/lib64/libgallium_dri.so; chmod 644 $V/lib64/libgallium_dri.so
 # 6b. apps compiled on the PC (smoothness, no visual change)
+# drawing library: an icon that is hidden or outside the picture no longer makes its window draw every frame for ever (src/hwui/vdonce.py)
+python3 -I $S/../src/hwui/vdonce.py $Y/lib64/libhwui.so $W/build/libhwui.so; python3 -I $S/../src/hwui/strips.py $W/build/libhwui.so $W/build/libhwui2.so ~/los24/prebuilts/clang/host/linux-x86/clang-r596125/bin; mv $W/build/libhwui2.so $W/build/libhwui.so   # a stretched list without the extra full-screen layer (src/hwui/strips.c)
+cp --remove-destination $W/build/libhwui.so $Y/lib64/libhwui.so; chmod 644 $Y/lib64/libhwui.so
+# Launcher: no drawing of what the opening app hides, no wallpaper zoom behind the blurred app drawer (src/dexpatch/launcher1.py; made from exactly this APK, compiled code from s2-appimg.sh)
+A=$Y/priv-app/TouchWizHome_2017/TouchWizHome_2017.apk; [ "$(sha256sum $A | cut -d' ' -f1)" = "$(cat ~/oneui9/agents/smooth/launcher/in.sha256)" ] || { echo "FAIL: launcher changed, make the patched APK again"; exit 1; }
+cp --remove-destination ~/oneui9/agents/smooth/launcher/TouchWizHome_2017.apk $A; chmod 644 $A
 # System UI: two bug-report helpers off (call stack on every fade); its compiled code comes from s2-appimg.sh
 python3 -I $S/sysui-nodebug.py $Y/system_ext/priv-app/SystemUI/SystemUI.apk $W/build/SystemUI.nd; cp --remove-destination $W/build/SystemUI.nd $Y/system_ext/priv-app/SystemUI/SystemUI.apk; rm $W/build/SystemUI.nd; chmod 644 $Y/system_ext/priv-app/SystemUI/SystemUI.apk
 # Quick panel: the edge fade is drawn only where it fades (src/dexpatch/FadeMask2.smali and fade2.sh: small offscreen strips instead of one as large as the screen, same picture). Made from exactly this APK; compiled code: logs-phone/run15/su19.sh
@@ -284,9 +304,24 @@ bash $S/../logs-phone/smooth/ready/s2-services-speed.sh $Y
 # DeX line in Settings: after the check of the compiled apps, since only a menu file changes (compiled code depends on classes*.dex only; compared here)
 A=$Y/priv-app/SecSettings/SecSettings.apk; D=$S/../src/dexpatch; P=com.samsung.android.settings.multidevices; unzip -p $A res/xml/sec_multi_devices.xml > $W/build/md.xml
 python3 -I $D/axmlval.py $W/build/md.xml $W/build/md2.xml controller $P.dex.DexModePreferenceController $P.quickshare.QuickShareLinkSharePreferenceController && python3 -I $D/apkswap.py $A res/xml/sec_multi_devices.xml $W/build/md2.xml $W/build/ss2.apk || { echo 'FAIL: DeX in Settings'; exit 1; }
-for x in $(unzip -Z1 $A 'classes*.dex'); do cmp -s <(unzip -p $A $x) <(unzip -p $W/build/ss2.apk $x) || { echo "FAIL: Settings $x changed"; exit 1; }; done
+# "Motion smoothness" (60 Hz panel; user, 2026-12-31) and "Navigation type" (real buttons, no bar on the screen): lines taken out of the page
+unzip -p $A res/xml/sec_display_settings.xml > $W/build/ds.xml; python3 -I $D/axmldel.py $W/build/ds.xml $W/build/ds2.xml sec_high_refresh_rate navigation_Bar && python3 -I $D/apkswap.py $W/build/ss2.apk res/xml/sec_display_settings.xml $W/build/ds2.xml $W/build/ss3.apk && mv $W/build/ss3.apk $W/build/ss2.apk || { echo 'FAIL: display page in Settings'; exit 1; }
+# no fingerprint reader and no face unlock on the J3: Settings asks for two features by name, the names are changed (same length, checksum of the code kept)
+python3 -I $D/crcstr.py $W/build/ss2.apk $W/build/ss3.apk android.hardware.fingerprint android.hardware.fingerprins android.hardware.biometrics.face android.hardware.biometrics.facd && mv $W/build/ss3.apk $W/build/ss2.apk || { echo 'FAIL: biometrics in Settings'; exit 1; }
+X=com.samsung.android.settings; swp(){ python3 -I $D/apkswap.py $W/build/ss2.apk res/xml/$1.xml $W/build/x2.xml $W/build/ss3.apk && mv $W/build/ss3.apk $W/build/ss2.apk; }; get(){ unzip -p $W/build/ss2.apk res/xml/$1.xml > $W/build/x1.xml; }
+{ get sec_security_settings_picker; python3 -I $D/axmldel.py $W/build/x1.xml $W/build/x2.xml key_face_menu key_fingerprint_menu key_about_unlock_biometrics fingerprint_category && swp sec_security_settings_picker
+get sec_biometrics_settings; python3 -I $D/axmldel.py $W/build/x1.xml $W/build/x2.xml silent_lock finger_scanner key_about_unlock_biometrics && swp sec_biometrics_settings; } || { echo 'FAIL: biometrics pages in Settings'; exit 1; }
+# sound: "Sound quality and effects" and "Separate app sound" open apps that are not in the image (and the J3 has no Dolby or SoundAlive effects)
+for x in as_sound_settings_v2 as_sound_vibration_settings_v2; do get $x; python3 -I $D/axmldel.py $W/build/x1.xml $W/build/x2.xml sound_effect multi_sound && swp $x || { echo 'FAIL: sound page in Settings'; exit 1; }; done
+# SmartThings: the app is not in the image
+get sec_multi_devices; python3 -I $D/axmlval.py $W/build/x1.xml $W/build/x2.xml controller $X.multidevices.smartthings.SmartThingsPreferenceController $X.multidevices.quickshare.QuickShareLinkSharePreferenceController && swp sec_multi_devices || { echo 'FAIL: SmartThings in Settings'; exit 1; }
+[ "$(unzip -v $A 'classes*.dex' | awk '/classes/{print $7,$8}')" = "$(unzip -v $W/build/ss2.apk 'classes*.dex' | awk '/classes/{print $7,$8}')" ] || { echo "FAIL: Settings code changed"; exit 1; }
 cp --remove-destination $W/build/ss2.apk $A; chmod 644 $A
 python3 -I $D/framelog.py $Y/framework   # no list of callers in the log for every frame rate request (checksum kept, so after the checks of the compiled apps)
+# features the J3 does not have, declared by the donor: eSIM, wireless charging, on-device Gemini of the S24 FE (Play services and the Play Store read these)
+rm -f $Y/etc/permissions/com.sec.feature.wirelesscharger_authentication.xml $Y/product/etc/sysconfig/google_aicore_LSI_S5E9945.xml $Y/product/etc/sysconfig/sysconfig_gemini.xml
+for x in $Y/etc/permissions/privapp-permissions-com.samsung.euicc.mep.xml $Y/etc/permissions/privapp-permissions-com.samsung.euicc.xml; do sed '/<feature name="android.hardware.telephony.euicc/d' $x > $W/build/eu.xml; python3 -I -c 'import sys,xml.dom.minidom as m; m.parse(sys.argv[1])' $W/build/eu.xml || { echo "FAIL: $x"; exit 1; }; cp --remove-destination $W/build/eu.xml $x; chmod 644 $x; done
+! grep -rqE '<feature name="[^"]*(euicc|AICORE|GEMINI)' $Y/etc/permissions $Y/etc/sysconfig $Y/product/etc $Y/system_ext/etc || { echo 'FAIL: false features'; exit 1; }
 # Galaxy AI and S24 FE hardware the J3 does not have: switched off (user, 2026-12-26). Blur, colours and animations are protected in flags.py
 f=$(mktemp); python3 -I /mnt/e/Home/AI/LOS_J3/oneui9/src/lean/flags.py $Y/etc/floating_feature.xml > $f && [ $(grep -c '<SEC_FLOATING' $f) -gt 180 ] && grep -q 'GRAPHICS_SUPPORT_CAPTURED_BLUR>TRUE' $f && grep -q 'GRAPHICS_SUPPORT_PARTIAL_BLUR>TRUE' $f || { echo 'FAIL: feature switches (src/lean/flags.py)'; exit 1; }
 cp --remove-destination $f $Y/etc/floating_feature.xml; rm $f; chmod 644 $Y/etc/floating_feature.xml

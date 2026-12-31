@@ -1,0 +1,12 @@
+# only with GMS=1: Google (Play services' other half is product/apex/com.google.android.gmssystem.prodvic.apex)
+GmsCore
+Phonesky
+ConfigUpdater
+GooglePartnerSetup
+# setup wizard: Google's runs the sequence, Samsung's has the pages
+SetupWizard
+SecSetupWizard_Global
+SetupWizardLegalProvider
+# Galaxy Store and its account
+GalaxyApps_OPEN
+SamsungAccount
