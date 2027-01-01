@@ -2,6 +2,8 @@
 # Speeds of 27 December 2026 (user's yes, for their own J3 and for the test build): CPU 1430 always, 1586 with bursts of 1690 while cool, memory 830 instead of 666 MHz. After the start, so they can't get in its way.
 # The kernel refuses what this chip's own table has no safe voltage for. Off by hand (TWRP or root): touch /data/misc/o9cpu.off (everything), o9turbo.off, o9mem.off
 # Safety for other chips: a phone that goes down twice in a row within 10 minutes after the speeds went on stays at stock speeds; back on: delete /data/misc/o9speed.bad
+# Once per start of the phone: a restart of the interface alone sends "boot completed" again and was counted as a crash (stock speeds for good after the third one, 1 January 2027)
+[ "$(getprop logd.logpersistd.enable)" = true ] && exit 0
 C=/sys/module/j3_cpufreq/parameters/stock_max; Y=/data/misc/o9speed.try; n=$(cat $Y 2>/dev/null); n=${n:-0}; [ "$n" -ge 2 ] && { echo "$(date)" > /data/misc/o9speed.bad; rm -f $Y; sync; }
 if [ -e /data/misc/o9speed.bad ]; then echo "oneui9: stock speeds, this phone went down twice with the higher ones" > /dev/kmsg
 elif [ ! -e /data/misc/o9cpu.off ] && [ -e $C ]; then echo $((n+1)) > $Y; sync; ( sleep 600; rm -f $Y ) & echo 1 > $C

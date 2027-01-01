@@ -1,6 +1,6 @@
 # One UI 9 (Android 17) on the Galaxy J3 2017: test guide (test28 and newer)
 
-**test40 and newer run faster than stock (CPU and memory): read `test43-tester-notes.md` (or the notes of your build) first.**
+**test40 and newer run faster than stock (CPU and memory): read `test45-tester-notes.md` (or the notes of your build) first.**
 
 For the SM-J330F/FN/G/DS (`j3y17lte`) only. The installer refuses other phones. An experiment, **not for daily use**.
 

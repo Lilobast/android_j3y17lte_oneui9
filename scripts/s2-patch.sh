@@ -286,10 +286,15 @@ cp --remove-destination ~/oneui9/agents/fade/libgallium_dri.early2.so $V/lib64/l
 # 6b. apps compiled on the PC (smoothness, no visual change)
 # drawing library: an icon that is hidden or outside the picture no longer makes its window draw every frame for ever (src/hwui/vdonce.py)
 python3 -I $S/../src/hwui/vdonce.py $Y/lib64/libhwui.so $W/build/libhwui.so; python3 -I $S/../src/hwui/strips.py $W/build/libhwui.so $W/build/libhwui2.so ~/los24/prebuilts/clang/host/linux-x86/clang-r596125/bin; mv $W/build/libhwui2.so $W/build/libhwui.so   # a stretched list without the extra full-screen layer (src/hwui/strips.c)
+# shadows of a stretched page stay cheap (src/hwui/shadowscale.py); Samsung's rounded corners are drawn once and reused, 28 apps (src/hwui/corners.c)
+python3 -I $S/../src/hwui/shadowscale.py $W/build/libhwui.so $W/build/libhwui2.so; python3 -I $S/../src/hwui/corners.py $W/build/libhwui2.so $W/build/libhwui.so ~/los24/prebuilts/clang/host/linux-x86/clang-r596125/bin
 cp --remove-destination $W/build/libhwui.so $Y/lib64/libhwui.so; chmod 644 $Y/lib64/libhwui.so
 # Launcher: no drawing of what the opening app hides, no wallpaper zoom behind the blurred app drawer (src/dexpatch/launcher1.py; made from exactly this APK, compiled code from s2-appimg.sh)
 A=$Y/priv-app/TouchWizHome_2017/TouchWizHome_2017.apk; [ "$(sha256sum $A | cut -d' ' -f1)" = "$(cat ~/oneui9/agents/smooth/launcher/in.sha256)" ] || { echo "FAIL: launcher changed, make the patched APK again"; exit 1; }
 cp --remove-destination ~/oneui9/agents/smooth/launcher/TouchWizHome_2017.apk $A; chmod 644 $A
+# Settings: the rounded corners of the app lists are kept instead of made again for every frame (src/dexpatch/settings1.py; made from exactly this APK, compiled code from s2-dexopt.sh and s2-appimg.sh)
+A=$Y/priv-app/SecSettings/SecSettings.apk; [ "$(sha256sum $A | cut -d' ' -f1)" = "$(cat ~/oneui9/agents/smooth/settings/in.sha256)" ] || { echo "FAIL: Settings changed, make the patched APK again (src/dexpatch/settings1.py)"; exit 1; }
+cp --remove-destination ~/oneui9/agents/smooth/settings/SecSettings.apk $A; chmod 644 $A
 # System UI: two bug-report helpers off (call stack on every fade); its compiled code comes from s2-appimg.sh
 python3 -I $S/sysui-nodebug.py $Y/system_ext/priv-app/SystemUI/SystemUI.apk $W/build/SystemUI.nd; cp --remove-destination $W/build/SystemUI.nd $Y/system_ext/priv-app/SystemUI/SystemUI.apk; rm $W/build/SystemUI.nd; chmod 644 $Y/system_ext/priv-app/SystemUI/SystemUI.apk
 # Quick panel: the edge fade is drawn only where it fades (src/dexpatch/FadeMask2.smali and fade2.sh: small offscreen strips instead of one as large as the screen, same picture). Made from exactly this APK; compiled code: logs-phone/run15/su19.sh
@@ -310,7 +315,8 @@ unzip -p $A res/xml/sec_display_settings.xml > $W/build/ds.xml; python3 -I $D/ax
 python3 -I $D/crcstr.py $W/build/ss2.apk $W/build/ss3.apk android.hardware.fingerprint android.hardware.fingerprins android.hardware.biometrics.face android.hardware.biometrics.facd && mv $W/build/ss3.apk $W/build/ss2.apk || { echo 'FAIL: biometrics in Settings'; exit 1; }
 X=com.samsung.android.settings; swp(){ python3 -I $D/apkswap.py $W/build/ss2.apk res/xml/$1.xml $W/build/x2.xml $W/build/ss3.apk && mv $W/build/ss3.apk $W/build/ss2.apk; }; get(){ unzip -p $W/build/ss2.apk res/xml/$1.xml > $W/build/x1.xml; }
 { get sec_security_settings_picker; python3 -I $D/axmldel.py $W/build/x1.xml $W/build/x2.xml key_face_menu key_fingerprint_menu key_about_unlock_biometrics fingerprint_category && swp sec_security_settings_picker
-get sec_biometrics_settings; python3 -I $D/axmldel.py $W/build/x1.xml $W/build/x2.xml silent_lock finger_scanner key_about_unlock_biometrics && swp sec_biometrics_settings; } || { echo 'FAIL: biometrics pages in Settings'; exit 1; }
+get sec_biometrics_settings; python3 -I $D/axmldel.py $W/build/x1.xml $W/build/x2.xml silent_lock finger_scanner key_about_unlock_biometrics && swp sec_biometrics_settings
+get sec_setup_security_settings_picker; python3 -I $D/axmldel.py $W/build/x1.xml $W/build/x2.xml unlock_set_face unlock_set_fingerprint && swp sec_setup_security_settings_picker; } || { echo 'FAIL: biometrics pages in Settings'; exit 1; }
 # sound: "Sound quality and effects" and "Separate app sound" open apps that are not in the image (and the J3 has no Dolby or SoundAlive effects)
 for x in as_sound_settings_v2 as_sound_vibration_settings_v2; do get $x; python3 -I $D/axmldel.py $W/build/x1.xml $W/build/x2.xml sound_effect multi_sound && swp $x || { echo 'FAIL: sound page in Settings'; exit 1; }; done
 # SmartThings: the app is not in the image
@@ -318,6 +324,8 @@ get sec_multi_devices; python3 -I $D/axmlval.py $W/build/x1.xml $W/build/x2.xml 
 [ "$(unzip -v $A 'classes*.dex' | awk '/classes/{print $7,$8}')" = "$(unzip -v $W/build/ss2.apk 'classes*.dex' | awk '/classes/{print $7,$8}')" ] || { echo "FAIL: Settings code changed"; exit 1; }
 cp --remove-destination $W/build/ss2.apk $A; chmod 644 $A
 python3 -I $D/framelog.py $Y/framework   # no list of callers in the log for every frame rate request (checksum kept, so after the checks of the compiled apps)
+# blurred buttons and tab bars inside apps: captured and blurred at 1/2 or 1/4 size, with Samsung's own scale setting (checksum kept as well)
+python3 -I $D/canvasblur.py $Y/framework/framework.jar $W/build/fw.jar && cp --remove-destination $W/build/fw.jar $Y/framework/framework.jar && chmod 644 $Y/framework/framework.jar && rm $W/build/fw.jar || { echo 'FAIL: canvas blur'; exit 1; }
 # features the J3 does not have, declared by the donor: eSIM, wireless charging, on-device Gemini of the S24 FE (Play services and the Play Store read these)
 rm -f $Y/etc/permissions/com.sec.feature.wirelesscharger_authentication.xml $Y/product/etc/sysconfig/google_aicore_LSI_S5E9945.xml $Y/product/etc/sysconfig/sysconfig_gemini.xml
 for x in $Y/etc/permissions/privapp-permissions-com.samsung.euicc.mep.xml $Y/etc/permissions/privapp-permissions-com.samsung.euicc.xml; do sed '/<feature name="android.hardware.telephony.euicc/d' $x > $W/build/eu.xml; python3 -I -c 'import sys,xml.dom.minidom as m; m.parse(sys.argv[1])' $W/build/eu.xml || { echo "FAIL: $x"; exit 1; }; cp --remove-destination $W/build/eu.xml $x; chmod 644 $x; done
