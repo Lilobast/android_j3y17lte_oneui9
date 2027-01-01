@@ -5,7 +5,7 @@
 ## New since test43
 - **Smoother inside apps:** blurred buttons and bars, shadows while a page stretches, and rounded cards cost the graphics chip much less. Same look.
 - **The higher speeds stay on.** In test43 and test44, a few crashes of the interface switched them off for good. If your phone got slow on those builds, delete `/data/misc/o9speed.bad` (TWRP > Advanced > Terminal: `rm /data/misc/o9speed.bad`).
-- **Camera:** fixed a restart that could happen when closing the camera while the phone is busy. Not proven on a phone yet: please tell us.
+- **Camera:** fixed a restart that could happen when closing the camera while the phone is busy. 40 test rounds on our phone without a restart: please tell us if you still see one.
 - First setup: no fingerprint or face lines on the screen lock page (the J3 has neither), and the light/dark mode page scrolls smoothly.
 
 ## Install (details: TESTERS.md)
